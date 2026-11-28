@@ -56,6 +56,7 @@ export class RunScene extends Phaser.Scene {
   private jumping = false;
   private hp = 0;
   private stage = 0;
+  private peakStage = 0; // highest stage reached this run
   private food = 0;
   private sizeScale = 1; // tweened toward STAGES[stage].scale
   private invulnUntil = 0;
@@ -74,7 +75,7 @@ export class RunScene extends Phaser.Scene {
   init(data: { dino?: string }): void {
     this.dino = DINOS[data.dino ?? 'trex'];
     Object.assign(this, {
-      speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, food: 0, sizeScale: 1,
+      speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, peakStage: 0, food: 0, sizeScale: 1,
       invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1,
     });
     this.hp = this.dino.maxHp;
@@ -307,6 +308,7 @@ export class RunScene extends Phaser.Scene {
   private grow(): void {
     const prev = STAGES[this.stage];
     this.stage++;
+    this.peakStage = Math.max(this.peakStage, this.stage);
     const st = STAGES[this.stage];
     this.hp += st.hpBonus - prev.hpBonus;
     this.tweens.add({ targets: this, sizeScale: st.scale, duration: 450, ease: 'Back.Out' });
@@ -379,7 +381,7 @@ export class RunScene extends Phaser.Scene {
       this.text(W / 2, 54, `Cause of death: ${cause}.`),
       this.text(W / 2, 78, quip, '#a7d66b').setAlign('center'),
       this.text(W / 2, 108, `Distance: ${Math.floor(this.distance)}m`),
-      this.text(W / 2, 122, `Peak form: ${STAGES[this.stage].name}`),
+      this.text(W / 2, 122, `Peak form: ${STAGES[this.peakStage].name}`),
       this.text(W / 2, 152, 'SPACE to evolve harder', '#8a7a6b'),
     ];
     lines.forEach((t, i) => {
