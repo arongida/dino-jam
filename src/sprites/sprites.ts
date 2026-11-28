@@ -1,51 +1,8 @@
 import Phaser from 'phaser';
 import { gridTexture, procTexture, seededRandom, Palette } from './pixels';
+import { buildTrexFrames, DINO_PAL } from './dinoParts';
 
 const OUTLINE = '#1b1424';
-
-// ---------- T-Rex (top-down, facing up, 16x16, 2-frame walk) ----------
-const TREX_PAL: Palette = {
-  k: OUTLINE,
-  g: '#2f6b3a',
-  G: '#4f9a45',
-  l: '#a7d66b',
-  w: '#f4f1de',
-};
-
-const TREX_HEAD = [
-  '......kkkk......',
-  '.....kGGGGk.....',
-  '....kGwGGwGk....',
-  '....kGGGGGGk....',
-  '.....kGGGGk.....',
-  '....kGkGGkGk....', // the famous tiny arms
-];
-const TREX_TAIL = [
-  '......kGGk......',
-  '......kGGk......',
-  '.......kk.......',
-  '................',
-];
-const TREX_A = [
-  ...TREX_HEAD,
-  '..kk.kGllGk.....',
-  '.kgGkGGllGGk....',
-  '.kgGkGGllGGkkk..',
-  '..kkkGGllGGkGgk.',
-  '....kGGGGGGkGgk.',
-  '.....kGGGGk.kk..',
-  ...TREX_TAIL,
-];
-const TREX_B = [
-  ...TREX_HEAD,
-  '.....kGllGk.kk..',
-  '....kGGllGGkGgk.',
-  '..kkkGGllGGkGgk.',
-  '.kgGkGGllGGkkk..',
-  '.kgGkGGGGGGk....',
-  '..kk.kGGGGk.....',
-  ...TREX_TAIL,
-];
 
 // ---------- UI hearts ----------
 const HEART_PAL: Palette = { R: '#e04050', P: '#ff9aa8', e: '#3a2f45', k: OUTLINE };
@@ -61,18 +18,18 @@ const HEART_EMPTY = HEART_FULL.map((r) => r.replace(/[RP]/g, 'e'));
 
 /** Generate every texture + animation the game uses. Call once in Boot. */
 export function generateSprites(scene: Phaser.Scene): void {
-  gridTexture(scene, 'trex', [TREX_A, TREX_B], TREX_PAL);
+  gridTexture(scene, 'trex', buildTrexFrames(), DINO_PAL);
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
 
   scene.anims.create({
     key: 'trex-run',
-    frames: scene.anims.generateFrameNumbers('trex', { start: 0, end: 1 }),
-    frameRate: 8,
+    frames: scene.anims.generateFrameNumbers('trex', { start: 0, end: 3 }),
+    frameRate: 10,
     repeat: -1,
   });
 
   // ---------- Boulder: 14x14, 4 frames, crack lines scroll down = rolling at you ----------
-  procTexture(scene, 'boulder', 14, 14, 4, (set, f) => {
+  procTexture(scene, 'boulder', 14, 14, 6, (set, f) => {
     const cx = 6.5, cy = 6.5, r = 6.6;
     for (let y = 0; y < 14; y++) {
       for (let x = 0; x < 14; x++) {
@@ -82,7 +39,9 @@ export function generateSprites(scene: Phaser.Scene): void {
         let c = '#8a7a6b';
         if (dx + dy < -4) c = '#b3a291';
         else if (dx + dy > 4) c = '#5e5148';
-        if ((y + f * 3) % 12 === 0 && Math.abs(dx) < 4) c = '#463b35';
+        // bands bow outward like lines on a sphere and slide down as it rolls toward you
+        const band = Math.round(y - f * 2 - (dx * dx) * 0.12);
+        if (((band % 12) + 12) % 12 === 0 && Math.abs(dx) < 5) c = '#463b35';
         if (d > r - 1.1) c = OUTLINE;
         set(x, y, c);
       }
@@ -90,8 +49,8 @@ export function generateSprites(scene: Phaser.Scene): void {
   });
   scene.anims.create({
     key: 'boulder-roll',
-    frames: scene.anims.generateFrameNumbers('boulder', { start: 0, end: 3 }),
-    frameRate: 10,
+    frames: scene.anims.generateFrameNumbers('boulder', { start: 0, end: 5 }),
+    frameRate: 14,
     repeat: -1,
   });
 

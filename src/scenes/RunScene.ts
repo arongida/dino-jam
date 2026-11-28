@@ -75,7 +75,7 @@ export class RunScene extends Phaser.Scene {
 
     this.boulders = this.add.group();
 
-    this.shadow = this.add.image(W / 2, PLAYER_Y + 6, 'shadow').setAlpha(0.3);
+    this.shadow = this.add.image(W / 2, PLAYER_Y + 2, 'shadow').setAlpha(0.3);
     this.player = this.add.sprite(W / 2, PLAYER_Y, this.dino.texture).play(this.dino.anim).setDepth(3);
 
     this.chips = this.add.particles(0, 0, 'chip', {
@@ -121,14 +121,16 @@ export class RunScene extends Phaser.Scene {
     const left = this.keys.left.some((k) => k.isDown);
     const right = this.keys.right.some((k) => k.isDown);
     const target = (Number(right) - Number(left)) * this.dino.steerSpeed;
-    this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * 10));
+    // snappy: quick to accelerate, near-instant stop when you let go
+    const response = target === 0 ? 40 : 25;
+    this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * response));
     this.player.x = Phaser.Math.Clamp(this.player.x + this.vx * dt, MIN_X, MAX_X);
 
     // --- jump ---
     if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && !this.jumping) this.jump();
     this.player.y = PLAYER_Y - this.z;
     this.player.setScale(1 + this.z / 50);
-    this.shadow.setPosition(this.player.x, PLAYER_Y + 6).setScale(1 - this.z / 40);
+    this.shadow.setPosition(this.player.x, PLAYER_Y + 2).setScale(1 - this.z / 40);
     this.player.anims.timeScale = this.speed / START_SPEED;
 
     // --- invulnerability flicker ---
