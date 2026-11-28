@@ -10,6 +10,7 @@ export interface RunStats {
   hitLoss: number;
   hitMin: number;
   startStage: number;
+  cooldownMult: number;
 }
 
 export function runStats(dino: DinoDef, save: SaveData): RunStats {
@@ -22,6 +23,7 @@ export function runStats(dino: DinoDef, save: SaveData): RunStats {
     hitLoss: HIT_FOOD_LOSS * skin,
     hitMin: Math.round(HIT_FOOD_MIN * skin),
     startStage: level(save, 'bloomer') > 0 ? 1 : 0,
+    cooldownMult: 1 - 0.12 * level(save, 'instinct'),
   };
 }
 

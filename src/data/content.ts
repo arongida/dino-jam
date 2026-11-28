@@ -7,10 +7,10 @@ export interface AbilityDef {
 }
 
 export const ABILITIES: Record<AbilityId, AbilityDef> = {
-  roar: { name: 'ROAR', cooldown: 8000, desc: 'Clears the way\nahead. Loudly.' },
-  charge: { name: 'CHARGE', cooldown: 9000, desc: 'No brakes.' },
-  dash: { name: 'DASH', cooldown: 2200, desc: 'Quick sidestep.' },
-  spin: { name: 'TAIL SPIN', cooldown: 6000, desc: 'Swing first.\nBowl later.' },
+  roar: { name: 'ROAR', cooldown: 7000, desc: 'Clears the way\nahead. Loudly.' },
+  charge: { name: 'CHARGE', cooldown: 8000, desc: 'No brakes.' },
+  dash: { name: 'DASH', cooldown: 3000, desc: 'Quick sidestep.' },
+  spin: { name: 'TAIL SPIN', cooldown: 7000, desc: 'Swing first.\nBowl later.' },
 };
 
 export interface DinoDef {
@@ -25,22 +25,25 @@ export interface DinoDef {
   blurb: string;
 }
 
+/** Every dino costs the same; stats are balanced to 10 pips (HP + speed + growth). */
+const DINO_COST = 40;
+
 export const DINOS: Record<string, DinoDef> = {
   trex: {
-    id: 'trex', name: 'T-REX', maxHp: 3, steerSpeed: 120, radius: 5, growthNeed: 1,
-    ability: 'roar', cost: 30, blurb: 'Tiny arms. Big ego.\nBalanced, allegedly.',
+    id: 'trex', name: 'T-REX', maxHp: 3, steerSpeed: 100, radius: 5, growthNeed: 0.85,
+    ability: 'roar', cost: DINO_COST, blurb: 'Tiny arms. Big ego.\nAlways hungry.',
   },
   trike: {
     id: 'trike', name: 'TRICERATOPS', maxHp: 5, steerSpeed: 95, radius: 6, growthNeed: 1.3,
-    ability: 'charge', cost: 30, blurb: 'Has no brakes.\nNever needed them.',
+    ability: 'charge', cost: DINO_COST, blurb: 'Has no brakes.\nNever needed them.',
   },
   raptor: {
-    id: 'raptor', name: 'VELOCIRAPTOR', maxHp: 2, steerSpeed: 165, radius: 4, growthNeed: 0.8,
-    ability: 'dash', cost: 45, blurb: 'Thinks it is in a\nmovie. Fragile ego.',
+    id: 'raptor', name: 'VELOCIRAPTOR', maxHp: 2, steerSpeed: 165, radius: 4, growthNeed: 1,
+    ability: 'dash', cost: DINO_COST, blurb: 'Thinks it is in a\nmovie. Fragile ego.',
   },
   stego: {
     id: 'stego', name: 'STEGOSAURUS', maxHp: 4, steerSpeed: 100, radius: 6, growthNeed: 1,
-    ability: 'spin', cost: 45, blurb: 'Brain: walnut.\nTail: murder.',
+    ability: 'spin', cost: DINO_COST, blurb: 'Brain: walnut.\nTail: murder.',
   },
 };
 

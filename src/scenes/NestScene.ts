@@ -9,11 +9,12 @@ const TRUNK_X = 70;
 const PANEL_X = 148;
 /** Node positions for UPGRADES, bottom of the tree to the top. */
 const NODES: [number, number][] = [
-  [26, 124],
-  [114, 104],
-  [26, 82],
-  [114, 60],
-  [70, 28],
+  [26, 130],
+  [114, 114],
+  [26, 96],
+  [114, 78],
+  [26, 60],
+  [70, 26],
 ];
 const LEAF_SPOTS: [number, number][] = [[-7, -4], [5, -6], [-1, -10], [-9, 3], [7, 2]];
 

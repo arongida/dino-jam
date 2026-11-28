@@ -329,7 +329,7 @@ export class RunScene extends Phaser.Scene {
   // ---------------------------------------------------------------- abilities
   private useAbility(time: number): void {
     const ab = ABILITIES[this.dino.ability];
-    this.abilityReadyAt = time + ab.cooldown;
+    this.abilityReadyAt = time + ab.cooldown * this.stats.cooldownMult;
     switch (this.dino.ability) {
       case 'roar': {
         // a cone straight ahead: clears what's coming, not what's on you
@@ -357,7 +357,7 @@ export class RunScene extends Phaser.Scene {
         break;
       }
       case 'charge':
-        this.abilityUntil = time + 1200;
+        this.abilityUntil = time + 1400;
         this.floater(this.player.x, this.player.y - 24, 'NO BRAKES', '#ff8a70');
         this.cameras.main.shake(1200, 0.003);
         this.time.addEvent({
@@ -419,7 +419,7 @@ export class RunScene extends Phaser.Scene {
   private drawAbilityBar(time: number): void {
     const ab = ABILITIES[this.dino.ability];
     const ready = time >= this.abilityReadyAt;
-    const p = ready ? 1 : 1 - (this.abilityReadyAt - time) / ab.cooldown;
+    const p = ready ? 1 : 1 - (this.abilityReadyAt - time) / (ab.cooldown * this.stats.cooldownMult);
     this.abilityBar.clear()
       .fillStyle(0x1b1424).fillRect(6, 44, 52, 4)
       .fillStyle(ready ? 0xffe08a : 0x6a6488).fillRect(7, 45, Math.round(50 * p), 2);
