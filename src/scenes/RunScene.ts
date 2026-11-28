@@ -242,6 +242,12 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       const d = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y);
+      // metabolism: food within reach drifts toward your mouth
+      if (t.value > 0 && this.stats.magnet > 0 && d < playerR + t.r + this.stats.magnet) {
+        const pull = (140 * dt) / Math.max(d, 1);
+        t.x += (this.player.x - t.x) * pull;
+        t.y += (this.player.y - t.y) * pull;
+      }
       if (d > playerR + t.r) continue;
 
       if (t.kind === 'fossil') {
@@ -325,7 +331,13 @@ export class RunScene extends Phaser.Scene {
 
   private eat(t: Thing): void {
     this.fx.leaf.explode(6, t.x, t.y);
-    this.food += t.value * this.stats.growthRate;
+    let gain = t.value * this.stats.growthRate;
+    if (Math.random() < this.stats.doubleBite) {
+      gain *= 2;
+      this.fx.leaf.explode(10, t.x, t.y);
+      this.floater(t.x, t.y - 6, `CHOMP! +${gain}`, '#ffe08a');
+    }
+    this.food += gain;
     if (t.heal) {
       this.hp = Math.min(this.maxHp(), this.hp + t.heal);
       this.player.setTintFill(0xff9aa8);
@@ -451,6 +463,12 @@ export class RunScene extends Phaser.Scene {
       .fillStyle(0x1b1424).fillRect(6, 15, 52, 5)
       .fillStyle(next ? 0x7cc04f : 0xffe08a).fillRect(7, 16, Math.round(50 * Phaser.Math.Clamp(p, 0, 1)), 3);
     this.stageText.setText(cur.name);
+  }
+
+  /** Small text that rises off something and fades. */
+  private floater(x: number, y: number, msg: string, color: string): void {
+    const t = this.text(x, y, msg, color).setOrigin(0.5).setDepth(11);
+    this.tweens.add({ targets: t, y: y - 14, alpha: 0, duration: 700, ease: 'Quad.Out', onComplete: () => t.destroy() });
   }
 
   private popup(msg: string, color: string, y: number, hold = 2600): void {
