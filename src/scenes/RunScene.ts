@@ -85,6 +85,7 @@ export class RunScene extends Phaser.Scene {
   private biome = 0;
   private inTar = false;
   private finale = false;
+  private popupObjs: Phaser.GameObjects.GameObject[] = []; // the notification currently on screen
   private fading: Phaser.GameObjects.TileSprite[] = []; // previous biome, still scrolling while it fades
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
@@ -142,6 +143,7 @@ export class RunScene extends Phaser.Scene {
     this.hearts = [];
     this.walls = [];
     this.fading = [];
+    this.popupObjs = [];
   }
 
   create(): void {
@@ -1020,11 +1022,17 @@ export class RunScene extends Phaser.Scene {
   }
 
   private popup(msg: string, color: string, y: number, hold = 2600): void {
+    // only one notification at a time: a new one replaces whatever is showing
+    for (const o of this.popupObjs) {
+      this.tweens.killTweensOf(o);
+      o.destroy();
+    }
     const t = this.text(W / 2, y, msg, color).setOrigin(0.5).setAlign('center').setDepth(12);
     const panel = this.add
       .rectangle(W / 2, y, Math.ceil(t.width) + 12, Math.ceil(t.height) + 8, 0x12101a, 0.7)
       .setDepth(11);
     const group = [t, panel];
+    this.popupObjs = group;
     group.forEach((o) => o.setScale(0.6));
     this.tweens.add({ targets: group, scale: 1, duration: 250, ease: 'Back.Out' });
     this.tweens.add({
