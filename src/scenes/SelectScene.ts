@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { ABILITIES, DINOS, DINO_ORDER, FONT } from '../data/content';
 import { loadSave, writeSave, SaveData } from '../systems/save';
+import { audio } from '../systems/audio';
 
 const W = 320;
 const H = 180;
@@ -54,6 +55,7 @@ export class SelectScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const move = (d: number) => {
       this.sel = (this.sel + d + DINO_ORDER.length) % DINO_ORDER.length;
+      audio.sfx('select');
       this.t.msg.setText('');
       this.refresh();
     };
@@ -80,6 +82,7 @@ export class SelectScene extends Phaser.Scene {
     if (!this.unlocked(dino.id)) {
       if (this.save.fossils < dino.cost) {
         this.cameras.main.shake(100, 0.004);
+        audio.sfx('deny');
         this.t.msg.setText(`Need ${dino.cost - this.save.fossils}\nmore fossils.`);
         return;
       }
@@ -87,11 +90,13 @@ export class SelectScene extends Phaser.Scene {
       this.save.unlocked.push(dino.id);
       writeSave(this.save);
       this.cameras.main.flash(200, 255, 240, 200);
+      audio.sfx('buy');
       this.t.msg.setColor('#a7d66b').setText('De-extincted!');
       this.refresh();
       return;
     }
     if (this.starter) this.save.unlocked.push(dino.id);
+    audio.sfx('confirm');
     this.save.lastDino = dino.id;
     writeSave(this.save);
     this.cameras.main.fadeOut(250);

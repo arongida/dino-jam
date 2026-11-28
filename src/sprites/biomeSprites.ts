@@ -130,6 +130,22 @@ export function generateBiomeSprites(scene: Phaser.Scene): void {
       }
   });
 
+  // ---------- ending: the descendants ----------
+  const CHICKEN_PAL: Palette = { k: OUTLINE, r: '#e04050', w: '#f4f1de', W: '#c8c0b0', e: OUTLINE, o: '#ffb050', y: '#e0a050' };
+  const CHICKEN_TOP = [
+    '...rr.....',
+    '..wwww....',
+    '.wwewwo...',
+    '..wwww....',
+    '..wwwwww..',
+    '.wwWWwwww.',
+    '..wwwwww..',
+  ];
+  gridTexture(scene, 'chicken', [
+    withOutline([...CHICKEN_TOP, '...y..y...', '...y..y...']),
+    withOutline([...CHICKEN_TOP, '..y....y..', '..y....y..']),
+  ], CHICKEN_PAL);
+
   // ---------- enemies ----------
   gridTexture(scene, 'mammal', [withOutline(MAMMAL_A), withOutline(MAMMAL_B)], MAMMAL_PAL);
   gridTexture(scene, 'mosquito', [withOutline(MOSQ_A), withOutline(MOSQ_B)], MOSQ_PAL);
@@ -157,6 +173,7 @@ export function generateBiomeSprites(scene: Phaser.Scene): void {
   anim('mammal', 10);
   anim('mosquito', 16);
   anim('ptero', 6);
+  anim('chicken', 6);
   anim('tar', 2);
   anim('lava', 4);
 }

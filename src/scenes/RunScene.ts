@@ -3,6 +3,7 @@ import {
   ABILITIES, DINOS, DINO_ORDER, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
 } from '../data/content';
 import { loadSave, writeSave, SaveData } from '../systems/save';
+import { audio } from '../systems/audio';
 import { BIOMES, METEOR_AT, METEOR_BONUS, HazardKind, EnemyKind } from '../data/biomes';
 import { runStats, runRewards, RunStats } from '../systems/stats';
 
@@ -60,6 +61,8 @@ function pick<K extends string>(weights: Partial<Record<K, number>>): K {
   for (const [k, w] of entries) if ((r -= w) <= 0) return k;
   return entries[0][0];
 }
+
+const BIOME_MUSIC = ['jungle', 'swamp', 'volcano', 'fire'];
 
 const CAUSE_NAMES: Record<string, string> = {
   log: 'tree', ptero: 'pterosaur', rival: 'rival dino', meteor: 'THE meteor',
@@ -204,6 +207,7 @@ export class RunScene extends Phaser.Scene {
     wobble(1000, 2);
     this.time.delayedCall(1350, () => {
       this.fx.shell.explode(14, egg.x, egg.y);
+      audio.sfx('hatch');
       egg.destroy();
       this.player.setVisible(true).play(`${this.dino.id}-run`);
       this.shadow.setVisible(true);
@@ -215,6 +219,7 @@ export class RunScene extends Phaser.Scene {
       const go = () => {
         if (this.started) return;
         this.started = true;
+        audio.music(BIOME_MUSIC[this.biome]);
         this.tweens.killTweensOf(hint);
         this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() });
       };
@@ -348,7 +353,7 @@ export class RunScene extends Phaser.Scene {
       }
       if (this.dead) return;
     }
-    if (inTar && !this.inTar) this.floater(this.player.x, this.player.y - 20, 'glorp', '#8a7a9a');
+    if (inTar && !this.inTar) audio.sfx('glorp'),  this.floater(this.player.x, this.player.y - 20, 'glorp', '#8a7a9a');
     this.inTar = inTar;
   }
 
@@ -422,6 +427,7 @@ export class RunScene extends Phaser.Scene {
   // ---------------------------------------------------------------- biomes
   private enterBiome(i: number): void {
     this.biome = i;
+    audio.music(BIOME_MUSIC[i]);
     const b = BIOMES[i];
     const ground = this.add.tileSprite(0, 0, W, H, b.ground).setOrigin(0).setAlpha(0).setDepth(0.5);
     ground.tilePositionY = this.ground.tilePositionY;
@@ -466,6 +472,9 @@ export class RunScene extends Phaser.Scene {
     const fb = this.add.image(W + 40, -60, 'fireball').setScale(8).setDepth(15);
     this.cameras.main.shake(1400, 0.003);
     this.popup("IT'S HERE.", '#ff8a70', 60, 900);
+    audio.music(null);
+    audio.sfx('rumble');
+    this.time.delayedCall(800, () => audio.sfx('boom'));
     this.tweens.add({
       targets: fb, x: this.player.x, y: this.player.y, scale: 16, duration: 1300, ease: 'Quad.In',
       onComplete: () => {
@@ -559,6 +568,7 @@ export class RunScene extends Phaser.Scene {
 
   private impact(x: number, y: number): void {
     this.fx.ember.explode(18, x, y);
+    audio.sfx('impact');
     this.cameras.main.shake(100, 0.002);
     for (const o of [...this.things])
       if (!untouchable(o) && Phaser.Math.Distance.Between(o.x, o.y, x, y) < 18) this.smash(o, true);
@@ -573,6 +583,7 @@ export class RunScene extends Phaser.Scene {
     w.setVisible(false);
     Object.assign(w, { harmless: true, scrolls, timer: ms });
     w.setPosition(x, y);
+    audio.sfx('warn');
     const mark = this.text(x, y, '!', '#ff4040').setOrigin(0.5).setFontSize(16).setDepth(12);
     this.tweens.add({ targets: mark, alpha: 0.2, duration: 120, yoyo: true, repeat: -1 });
     const follow = () => w.active && mark.setPosition(w.x, w.y);
@@ -635,12 +646,14 @@ export class RunScene extends Phaser.Scene {
 
   private eatCritter(t: Thing): void {
     this.floater(t.x, t.y - 8, 'CRUNCH', '#ffe08a');
+    audio.sfx('crunch');
     this.eat(t);
   }
 
   /** Mosquitoes don't hurt; they drink your growth. */
   private bitten(t: Thing): void {
     this.floater(t.x, t.y - 8, 'bzzt -4', '#e04050');
+    audio.sfx('bzz');
     this.remove(t);
     this.food = Math.max(0, this.food - 4);
     const prevStage = this.stage;
@@ -685,6 +698,7 @@ export class RunScene extends Phaser.Scene {
     this.abilityReadyAt = time + ab.cooldown * this.stats.cooldownMult;
     switch (this.dino.ability) {
       case 'roar': {
+        audio.sfx('roar');
         // a cone straight ahead: clears what's coming, not what's on you
         const range = 120, half = 0.7;
         const { x, y } = this.player;
@@ -713,6 +727,7 @@ export class RunScene extends Phaser.Scene {
         break;
       }
       case 'charge':
+        audio.sfx('charge');
         this.abilityUntil = time + 1400;
         this.floater(this.player.x, this.player.y - 24, 'NO BRAKES', '#ff8a70');
         this.cameras.main.shake(1200, 0.003);
@@ -722,6 +737,7 @@ export class RunScene extends Phaser.Scene {
         });
         break;
       case 'dash': {
+        audio.sfx('dash');
         const left = this.keys.left.some((k) => k.isDown);
         const right = this.keys.right.some((k) => k.isDown);
         const dir = right ? 1 : left ? -1 : Math.sign(this.vx) || 1;
@@ -735,6 +751,7 @@ export class RunScene extends Phaser.Scene {
         break;
       }
       case 'spin':
+        audio.sfx('spin');
         this.abilityUntil = time + 500;
         this.tweens.add({ targets: this.player, angle: 360, duration: 500, onComplete: () => this.player.setAngle(0) });
         this.floater(this.player.x, this.player.y - 24, 'WHEEE', '#ffe08a');
@@ -768,6 +785,7 @@ export class RunScene extends Phaser.Scene {
       this.smash(o, true);
       this.fossils += t.combo; // chains pay more
       this.fossilText.setText(`${this.fossils}`);
+      audio.sfx('strike');
       this.floater(o.x, o.y - 6, t.combo > 1 ? `STRIKE x${t.combo}! +${t.combo}` : 'STRIKE! +1', '#efe2c4');
     }
   }
@@ -783,6 +801,7 @@ export class RunScene extends Phaser.Scene {
   }
 
   private jump(): void {
+    audio.sfx('jump');
     this.jumping = true;
     this.tweens.add({
       targets: this,
@@ -799,6 +818,7 @@ export class RunScene extends Phaser.Scene {
 
   private collectFossil(t: Thing): void {
     this.fx.shell.explode(6, t.x, t.y);
+    audio.sfx('fossil');
     this.fossils++;
     this.fossilText.setText(`${this.fossils}`);
     this.tweens.add({ targets: this.fossilText, scale: 1.4, duration: 80, yoyo: true });
@@ -807,16 +827,19 @@ export class RunScene extends Phaser.Scene {
 
   private eat(t: Thing): void {
     this.fx.leaf.explode(6, t.x, t.y);
+    if (t.kind !== 'mammal') audio.sfx('eat');
     let gain = t.value;
     if (Math.random() < this.stats.doubleBite) {
       gain *= 2;
       this.fx.leaf.explode(10, t.x, t.y);
+      audio.sfx('chomp');
       this.floater(t.x, t.y - 6, `CHOMP! +${gain}`, '#ffe08a');
     }
     this.food += gain;
     if (t.heal) {
       this.hp = Math.min(this.maxHp(), this.hp + t.heal);
       this.player.setTintFill(0xff9aa8);
+      audio.sfx('heal');
       this.time.delayedCall(90, () => this.player.clearTint());
     }
     this.remove(t);
@@ -834,11 +857,13 @@ export class RunScene extends Phaser.Scene {
     this.player.setTintFill(0xffffff);
     this.time.delayedCall(120, () => this.player.clearTint());
     this.cameras.main.shake(200, 0.006);
+    audio.sfx('grow');
     this.popup(`${st.name}!\n${st.quip}`, '#ffe08a', 46);
     this.dramaticSlowmo();
   }
 
   private smash(t: Thing, ploughed: boolean): void {
+    audio.sfx('smash');
     this.fx.chip.explode(ploughed ? 14 : 10, t.x, t.y);
     if (ploughed) this.cameras.main.shake(80, 0.004);
     this.remove(t);
@@ -846,6 +871,7 @@ export class RunScene extends Phaser.Scene {
 
   private takeHit(time: number, cause: string): void {
     this.hp--;
+    audio.sfx('hit');
     this.loseGrowth();
     this.refreshHud();
     this.cameras.main.shake(150, 0.02);
@@ -866,6 +892,7 @@ export class RunScene extends Phaser.Scene {
   }
 
   private shrinkTo(): void {
+    audio.sfx('shrink');
     const st = STAGES[this.stage];
     this.hp = Math.min(this.hp, this.maxHp());
     this.tweens.add({ targets: this, sizeScale: st.scale, duration: 300, ease: 'Quad.Out' });
@@ -897,6 +924,10 @@ export class RunScene extends Phaser.Scene {
 
   private die(cause: string): void {
     this.dead = true;
+    if (cause !== 'meteor') {
+      audio.music(null);
+      audio.sfx('death');
+    }
     this.player.anims.stop();
     this.player.setAlpha(1).setTint(0x888888);
     this.cameras.main.shake(300, 0.03);
@@ -909,6 +940,14 @@ export class RunScene extends Phaser.Scene {
     this.save.best = Math.max(this.save.best, dist);
     this.save.runs++;
     writeSave(this.save);
+    if (cause === 'meteor') {
+      this.time.delayedCall(700, () =>
+        this.scene.start('Ending', {
+          dino: this.dino.id, dist, newBest, peak: this.peakStage, reward, bank: this.save.fossils,
+        }),
+      );
+      return;
+    }
 
     const quip = Phaser.Utils.Array.GetRandom(DEATH_QUIPS[cause] ?? ['You died. Shocking.']);
     this.add.rectangle(0, 0, W, H, 0x12101a, 0.8).setOrigin(0).setDepth(20);

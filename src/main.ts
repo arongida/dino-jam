@@ -7,6 +7,7 @@ import { NestScene } from './scenes/NestScene';
 import { SelectScene } from './scenes/SelectScene';
 import { IntroScene } from './scenes/IntroScene';
 import { TitleScene } from './scenes/TitleScene';
+import { EndingScene } from './scenes/EndingScene';
 
 // Wait for the pixel font, otherwise Phaser bakes the first texts in a fallback font.
 document.fonts.load('8px "Press Start 2P"').finally(() => {
@@ -18,7 +19,7 @@ document.fonts.load('8px "Press Start 2P"').finally(() => {
     pixelArt: true,
     backgroundColor: '#12101a',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-    scene: [BootScene, IntroScene, TitleScene, NestScene, SelectScene, RunScene, PauseScene],
+    scene: [BootScene, IntroScene, TitleScene, NestScene, SelectScene, RunScene, PauseScene, EndingScene],
   });
   // handy for debugging from the console: __game.scene.getScene('Run')
   (window as unknown as { __game: Phaser.Game }).__game = game;

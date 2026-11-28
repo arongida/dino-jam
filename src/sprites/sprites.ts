@@ -109,6 +109,11 @@ export function generateSprites(scene: Phaser.Scene): void {
     // silhouette for locked dinos on the select screen
     const dark = Object.fromEntries(Object.keys(DINO_PALETTES[id]).map((k) => [k, k === 'k' ? '#0c0a12' : '#2a2438']));
     gridTexture(scene, `${id}-locked`, [buildDinoFrames(DINO_SPECS[id])[0]], dark);
+    // fossil: outline, back stripes and claws become bone; flesh is gone
+    const bone = Object.fromEntries(
+      Object.keys(DINO_PALETTES[id]).map((k) => [k, 'kdcnh'.includes(k) ? '#efe2c4' : k === 'w' ? '#1b1424' : 'rgba(0,0,0,0)']),
+    );
+    gridTexture(scene, `${id}-bones`, [buildDinoFrames(DINO_SPECS[id])[0]], bone);
     scene.anims.create({
       key: `${id}-run`,
       frames: scene.anims.generateFrameNumbers(id, { start: 0, end: 3 }),

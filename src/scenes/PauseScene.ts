@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FONT, PAUSE_QUIPS } from '../data/content';
+import { audio } from '../systems/audio';
 
 const W = 320;
 const H = 180;
@@ -26,6 +27,7 @@ export class PauseScene extends Phaser.Scene {
   }
 
   create(): void {
+    audio.sfx('pause');
     this.cameras.main.setZoom(2).centerOn(W / 2, H / 2);
     this.add.rectangle(0, 0, W, H, 0x12101a, 0.7).setOrigin(0);
     this.text(W / 2, 46, 'PAUSED', '#ffe08a').setFontSize(16);
@@ -39,6 +41,7 @@ export class PauseScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const move = (d: number) => {
       this.index = (this.index + d + this.options.length) % this.options.length;
+      audio.sfx('select');
       this.highlight();
     };
     kb.on('keydown-UP', () => move(-1));
@@ -71,6 +74,7 @@ export class PauseScene extends Phaser.Scene {
 
   /** Quitting forfeits the run's fossils. Quitters don't fossilize. */
   private toNest(): void {
+    audio.music('title');
     this.scene.stop('Run');
     this.scene.start('Nest');
   }

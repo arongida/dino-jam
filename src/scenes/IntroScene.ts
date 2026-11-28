@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { DINO_ORDER, DINOS, FONT } from '../data/content';
-import { loadSave, writeSave } from '../systems/save';
+import { audio } from '../systems/audio';
 
 const W = 320;
 const H = 180;
@@ -32,6 +32,7 @@ export class IntroScene extends Phaser.Scene {
     this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.events.emit('card-done'));
     this.text(W - 6, H - 10, 'any key: skip', '#3a3458').setOrigin(1, 0).setDepth(100);
     this.time.delayedCall(300, () => this.input.keyboard!.once('keydown', () => this.finish()));
+    audio.music(null);
     void this.play();
   }
 
@@ -47,6 +48,7 @@ export class IntroScene extends Phaser.Scene {
 
     // 2. big bang
     this.clear();
+    audio.sfx('boom');
     this.cameras.main.flash(500, 255, 255, 255);
     this.cameras.main.shake(400, 0.006);
     const bang = this.add.particles(W / 2, H / 2, 'star', {
@@ -63,6 +65,7 @@ export class IntroScene extends Phaser.Scene {
     // 3. Earth forms: dust spirals in, planet appears
     this.clear();
     this.starfield();
+    audio.music('title');
     const cx = W / 2, cy = 78;
     for (let i = 0; i < 90; i++) {
       const a = Math.random() * Math.PI * 2, r = 80 + Math.random() * 90;
@@ -82,6 +85,7 @@ export class IntroScene extends Phaser.Scene {
     if (this.skipped) return;
 
     // 4. anime roll call
+    audio.music('jungle');
     for (const id of DINO_ORDER) {
       if (this.skipped) return;
       await this.card(id);
@@ -91,6 +95,9 @@ export class IntroScene extends Phaser.Scene {
     // 5. the meteor
     this.clear();
     this.starfield();
+    audio.music(null);
+    audio.sfx('whoosh');
+    this.time.delayedCall(900, () => audio.sfx('rumble'));
     const earth = this.add.image(W / 2, H + 40, 'planet').setScale(4);
     const rock = this.add.image(W + 20, -20, 'fireball').setScale(1.5);
     const trail = this.add.particles(0, 0, 'ember', { speed: 10, lifespan: 600, frequency: 30, follow: rock });
@@ -131,8 +138,10 @@ export class IntroScene extends Phaser.Scene {
     const dino = this.add.sprite(-60, 96, id).setScale(4).setAngle(90).play(`${id}-run`);
     this.layer.add(dino);
     this.tweens.add({ targets: dino, x: 96, duration: 380, ease: 'Back.Out' });
+    audio.sfx('dash');
     await this.wait(380);
     this.cameras.main.shake(120, 0.004);
+    audio.sfx('slam');
 
     const name = this.text(220, 60, DINOS[id].name, '#ffe08a').setFontSize(16).setOrigin(0.5).setScale(3).setAlpha(0);
     this.layer.add(name);
@@ -160,6 +169,7 @@ export class IntroScene extends Phaser.Scene {
         delay: msPerChar, repeat: msg.length - 1,
         callback: () => {
           t.setText(msg.slice(0, ++i));
+          if (i % 2 && msg[i - 1] !== ' ') audio.sfx('type');
           if (i >= msg.length) resolve();
         },
       });
@@ -178,9 +188,6 @@ export class IntroScene extends Phaser.Scene {
   private finish(): void {
     if (this.skipped) return;
     this.skipped = true;
-    const save = loadSave();
-    save.seenIntro = true;
-    writeSave(save);
     this.cameras.main.fadeOut(400);
     this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Title'));
   }

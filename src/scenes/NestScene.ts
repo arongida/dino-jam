@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { FONT } from '../data/content';
+import { audio } from '../systems/audio';
 import { UPGRADES, BUY_QUIPS } from '../data/upgrades';
 import { loadSave, writeSave, level, SaveData } from '../systems/save';
 
@@ -40,6 +41,7 @@ export class NestScene extends Phaser.Scene {
 
   create(): void {
     this.cameras.main.setZoom(2).centerOn(W / 2, H / 2).fadeIn(300);
+    audio.music('title');
 
     // backdrop: night sky, ground, a suspicious star
     const bg = this.add.graphics();
@@ -82,6 +84,7 @@ export class NestScene extends Phaser.Scene {
     const kb = this.input.keyboard!;
     const move = (d: number) => {
       this.sel = (this.sel + d + UPGRADES.length) % UPGRADES.length;
+      audio.sfx('select');
       this.say('');
       this.refresh();
     };
@@ -91,6 +94,7 @@ export class NestScene extends Phaser.Scene {
     kb.on('keydown-S', () => move(-1));
     kb.on('keydown-ENTER', () => this.buy());
     kb.on('keydown-SPACE', () => {
+      audio.sfx('confirm');
       this.cameras.main.fadeOut(250);
       this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Select'));
     });
@@ -102,10 +106,11 @@ export class NestScene extends Phaser.Scene {
   private buy(): void {
     const u = UPGRADES[this.sel];
     const lv = level(this.save, u.id);
-    if (lv >= u.costs.length) return this.say('Fully evolved.\nCalm down.');
+    if (lv >= u.costs.length) return audio.sfx('deny'), this.say('Fully evolved.\nCalm down.');
     const cost = u.costs[lv];
     if (this.save.fossils < cost) {
       this.cameras.main.shake(100, 0.004);
+      audio.sfx('deny');
       return this.say('Too poor.\nGo die more.');
     }
     this.save.fossils -= cost;
@@ -113,6 +118,7 @@ export class NestScene extends Phaser.Scene {
     writeSave(this.save);
     const [x, y] = NODES[this.sel];
     this.fx.explode(16, x, y - 4);
+    audio.sfx('buy');
     this.say(Phaser.Utils.Array.GetRandom(BUY_QUIPS));
     this.refresh();
   }
