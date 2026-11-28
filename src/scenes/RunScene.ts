@@ -1,5 +1,7 @@
 import Phaser from 'phaser';
-import { DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, STAGES, FOODS } from '../data/content';
+import {
+  DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS, HIT_FOOD_LOSS, HIT_FOOD_MIN,
+} from '../data/content';
 
 // World is 320x180 art pixels; the camera is zoomed 2x (see main.ts) so
 // half-step sprite scales still land on whole screen pixels.
@@ -26,6 +28,7 @@ interface Thing extends Phaser.GameObjects.Sprite {
   r: number; // collision radius
   smashLevel: number; // stage.smash needed to plough through it
   value: number; // food value
+  heal: number; // hearts restored when eaten
 }
 
 export class RunScene extends Phaser.Scene {
@@ -246,13 +249,14 @@ export class RunScene extends Phaser.Scene {
     const kind = roll < FOODS.fern.weight ? 'fern' : 'fruit';
     const t = this.spawn(kind, FOODS[kind].texture);
     t.value = FOODS[kind].value;
-    t.r = 4;
+    t.heal = FOODS[kind].heal;
+    t.r = kind === 'fern' ? 6 : 4;
     t.setDepth(1);
   }
 
   private spawn(kind: Kind, texture: string): Thing {
     const t = this.add.sprite(Phaser.Math.Between(MIN_X, MAX_X), -12, texture) as Thing;
-    Object.assign(t, { kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0 });
+    Object.assign(t, { kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0 });
     t.setDepth(2);
     this.things.push(t);
     return t;
@@ -282,6 +286,11 @@ export class RunScene extends Phaser.Scene {
   private eat(t: Thing): void {
     this.fx.leaf.explode(6, t.x, t.y);
     this.food += t.value * this.dino.growthRate;
+    if (t.heal) {
+      this.hp = Math.min(this.maxHp(), this.hp + t.heal);
+      this.player.setTintFill(0xff9aa8);
+      this.time.delayedCall(90, () => this.player.clearTint());
+    }
     this.remove(t);
     while (this.stage < STAGES.length - 1 && this.food >= STAGES[this.stage + 1].food) this.grow();
     this.refreshHud();
@@ -311,10 +320,31 @@ export class RunScene extends Phaser.Scene {
 
   private takeHit(time: number, cause: string): void {
     this.hp--;
+    this.loseGrowth();
     this.refreshHud();
     this.cameras.main.shake(150, 0.02);
     this.invulnUntil = time + INVULN_MS;
     if (this.hp <= 0) this.die(cause);
+  }
+
+  /** Getting hit knocks food out of you; drop below your stage and you shrink. */
+  private loseGrowth(): void {
+    const loss = Math.max(HIT_FOOD_MIN, Math.round(this.food * HIT_FOOD_LOSS));
+    this.food = Math.max(0, this.food - loss);
+    let shrunk = false;
+    while (this.stage > 0 && this.food < STAGES[this.stage].food) {
+      this.stage--;
+      shrunk = true;
+    }
+    if (!shrunk) return;
+    const st = STAGES[this.stage];
+    this.hp = Math.min(this.hp, this.maxHp());
+    this.tweens.add({ targets: this, sizeScale: st.scale, duration: 300, ease: 'Quad.Out' });
+    this.popup(`${st.name} again.\n${Phaser.Utils.Array.GetRandom(SHRINK_QUIPS)}`, '#ff8a70', 46, 1800);
+  }
+
+  private maxHp(): number {
+    return this.dino.maxHp + STAGES[this.stage].hpBonus;
   }
 
   private die(cause: string): void {
@@ -344,7 +374,8 @@ export class RunScene extends Phaser.Scene {
 
   // ---------------------------------------------------------------- HUD
   private refreshHud(): void {
-    const maxHp = this.dino.maxHp + STAGES[this.stage].hpBonus;
+    const maxHp = this.maxHp();
+    while (this.hearts.length > maxHp) this.hearts.pop()!.destroy();
     while (this.hearts.length < maxHp)
       this.hearts.push(this.add.image(6 + this.hearts.length * 9, 6, 'heart', 0).setOrigin(0).setDepth(10));
     this.hearts.forEach((h, i) => h.setFrame(i < this.hp ? 0 : 1));

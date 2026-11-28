@@ -45,9 +45,19 @@ export const STAGES: Stage[] = [
 ];
 
 export const FOODS = {
-  fern: { texture: 'fern', value: 1, weight: 3 },
-  fruit: { texture: 'fruit', value: 2, weight: 1 },
+  fern: { texture: 'fern', value: 1, heal: 0, weight: 3 },
+  fruit: { texture: 'fruit', value: 2, heal: 1, weight: 1 }, // heart-shaped, so it heals
 };
+
+/** On hit you lose this share of your food (at least HIT_FOOD_MIN) and may shrink a stage. */
+export const HIT_FOOD_LOSS = 0.25;
+export const HIT_FOOD_MIN = 5;
+
+export const SHRINK_QUIPS = [
+  'Evolution giveth.\nEvolution taketh away.',
+  'Devolved. Darwin is\ndisappointed.',
+  'You got smaller.\nThe rock did not.',
+];
 
 export const FONT = '"Press Start 2P"';
 

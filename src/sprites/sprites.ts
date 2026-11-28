@@ -1,6 +1,7 @@
 import Phaser from 'phaser';
 import { gridTexture, procTexture, seededRandom, withOutline, Palette } from './pixels';
 import { buildTrexFrames, DINO_PAL } from './dinoParts';
+import { fernRows } from './plants';
 
 const OUTLINE = '#1b1424';
 
@@ -19,24 +20,14 @@ const HEART_EMPTY = HEART_FULL.map((r) => r.replace(/[RP]/g, 'e'));
 // ---------- Food ----------
 const FOOD_PAL: Palette = {
   k: OUTLINE,
-  l: '#a7d66b',
-  f: '#5fa83f',
+  l: '#6fb84a',
+  f: '#3f7a2f',
   F: '#c8ec8a',
   r: '#d0443a',
   R: '#ff8a70',
   g: '#2f6b3a',
+  b: '#8a7a3a',
 };
-const FERN = [
-  '....l....',
-  '.l..l..l.',
-  '..lfffl..',
-  '..ffFff..',
-  'lffFFFffl',
-  '..ffFff..',
-  '..lfffl..',
-  '.l..l..l.',
-  '....l....',
-];
 const FRUIT = [
   '.rr.rr.',
   'rRrrRrr',
@@ -99,7 +90,7 @@ function rockTexture(scene: Phaser.Scene, key: string, size: number, frames: num
 export function generateSprites(scene: Phaser.Scene): void {
   gridTexture(scene, 'trex', buildTrexFrames(), DINO_PAL);
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
-  gridTexture(scene, 'fern', [withOutline(FERN)], FOOD_PAL);
+  gridTexture(scene, 'fern', [withOutline(fernRows())], FOOD_PAL);
   gridTexture(scene, 'fruit', [withOutline(FRUIT)], FOOD_PAL);
   gridTexture(scene, 'egg', [EGG, EGG_1, EGG_2].map((r) => withOutline(r)), EGG_PAL);
 
