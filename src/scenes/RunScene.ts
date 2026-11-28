@@ -114,6 +114,14 @@ export class RunScene extends Phaser.Scene {
       right: [kb.addKey(K.D), kb.addKey(K.RIGHT)],
       jump: kb.addKey(K.SPACE),
     };
+    kb.on('keydown-P', () => this.pause());
+    // keys released while paused never reached this scene; clear them
+    this.events.on(Phaser.Scenes.Events.RESUME, () => kb.resetKeys());
+    kb.on('keydown-ESC', () => this.pause());
+    // alt-tabbing mid-run shouldn't get you killed
+    const onBlur = () => this.pause();
+    this.game.events.on(Phaser.Core.Events.BLUR, onBlur);
+    this.events.once(Phaser.Scenes.Events.SHUTDOWN, () => this.game.events.off(Phaser.Core.Events.BLUR, onBlur));
 
     this.hatch();
   }
@@ -306,10 +314,7 @@ export class RunScene extends Phaser.Scene {
     this.time.delayedCall(120, () => this.player.clearTint());
     this.cameras.main.shake(200, 0.006);
     this.popup(`${st.name}!\n${st.quip}`, '#ffe08a', 46);
-    // anime moment: drop to 20% speed, hold, then ease back to full
-    this.slowTween?.stop();
-    this.slowmo = 0.2;
-    this.slowTween = this.tweens.add({ targets: this, slowmo: 1, delay: 500, duration: 1400, ease: 'Quad.In' });
+    this.dramaticSlowmo();
   }
 
   private smash(t: Thing, ploughed: boolean): void {
@@ -340,7 +345,21 @@ export class RunScene extends Phaser.Scene {
     const st = STAGES[this.stage];
     this.hp = Math.min(this.hp, this.maxHp());
     this.tweens.add({ targets: this, sizeScale: st.scale, duration: 300, ease: 'Quad.Out' });
+    this.dramaticSlowmo();
     this.popup(`${st.name} again.\n${Phaser.Utils.Array.GetRandom(SHRINK_QUIPS)}`, '#ff8a70', 46, 1800);
+  }
+
+  /** Anime moment: drop world time to 20%, hold, then ease back to full. */
+  private dramaticSlowmo(): void {
+    this.slowTween?.stop();
+    this.slowmo = 0.2;
+    this.slowTween = this.tweens.add({ targets: this, slowmo: 1, delay: 500, duration: 1400, ease: 'Quad.In' });
+  }
+
+  private pause(): void {
+    if (this.dead || this.scene.isPaused()) return;
+    this.scene.pause();
+    this.scene.launch('Pause', { dino: this.dino.id });
   }
 
   private maxHp(): number {

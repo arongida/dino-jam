@@ -59,6 +59,12 @@ export const SHRINK_QUIPS = [
   'You got smaller.\nThe rock did not.',
 ];
 
+export const PAUSE_QUIPS = [
+  'The meteor is also waiting.\nPolitely.',
+  'Time has stopped. Physicists\nare furious.',
+  'Take your time. Evolution\ntook 160 million years.',
+];
+
 export const FONT = '"Press Start 2P"';
 
 export const HATCH_QUIPS = [
