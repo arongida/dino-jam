@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import { gridTexture, procTexture, seededRandom, withOutline, Palette } from './pixels';
-import { buildTrexFrames, DINO_PAL } from './dinoParts';
+import { buildDinoFrames, DINO_SPECS, DINO_PALETTES } from './dinoParts';
 import { fernRows } from './plants';
 
 const OUTLINE = '#1b1424';
@@ -96,19 +96,24 @@ function rockTexture(scene: Phaser.Scene, key: string, size: number, frames: num
 
 /** Generate every texture + animation the game uses. Call once in Boot. */
 export function generateSprites(scene: Phaser.Scene): void {
-  gridTexture(scene, 'trex', buildTrexFrames(), DINO_PAL);
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
   gridTexture(scene, 'fern', [withOutline(fernRows())], FOOD_PAL);
   gridTexture(scene, 'fruit', [withOutline(FRUIT)], FOOD_PAL);
   gridTexture(scene, 'fossil', [withOutline(BONE)], BONE_PAL);
   gridTexture(scene, 'egg', [EGG, EGG_1, EGG_2].map((r) => withOutline(r)), EGG_PAL);
 
-  scene.anims.create({
-    key: 'trex-run',
-    frames: scene.anims.generateFrameNumbers('trex', { start: 0, end: 3 }),
-    frameRate: 10,
-    repeat: -1,
-  });
+  for (const id of Object.keys(DINO_SPECS)) {
+    gridTexture(scene, id, buildDinoFrames(DINO_SPECS[id]), DINO_PALETTES[id]);
+    // silhouette for locked dinos on the select screen
+    const dark = Object.fromEntries(Object.keys(DINO_PALETTES[id]).map((k) => [k, k === 'k' ? '#0c0a12' : '#2a2438']));
+    gridTexture(scene, `${id}-locked`, [buildDinoFrames(DINO_SPECS[id])[0]], dark);
+    scene.anims.create({
+      key: `${id}-run`,
+      frames: scene.anims.generateFrameNumbers(id, { start: 0, end: 3 }),
+      frameRate: 10,
+      repeat: -1,
+    });
+  }
 
   rockTexture(scene, 'boulder', 14, 6, 1);
   rockTexture(scene, 'rock', 8, 1, 3);
@@ -164,6 +169,9 @@ export function generateSprites(scene: Phaser.Scene): void {
   });
   procTexture(scene, 'leaf', 2, 2, 1, (set) => {
     set(0, 0, '#c8ec8a'); set(1, 0, '#a7d66b'); set(0, 1, '#a7d66b'); set(1, 1, '#5fa83f');
+  });
+  procTexture(scene, 'dust', 2, 2, 1, (set) => {
+    set(0, 0, '#c8b890'); set(1, 1, '#a08a60');
   });
   procTexture(scene, 'shell', 2, 2, 1, (set) => {
     set(0, 0, '#fffaf0'); set(1, 0, '#efe6c8'); set(0, 1, '#efe6c8');

@@ -3,10 +3,12 @@ export interface SaveData {
   upgrades: Record<string, number>;
   best: number; // best distance in m
   runs: number;
+  unlocked: string[];
+  lastDino: string;
 }
 
 const KEY = 'extinctish-save-v1';
-const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0 });
+const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0, unlocked: ['trex'], lastDino: 'trex' });
 
 export function loadSave(): SaveData {
   try {

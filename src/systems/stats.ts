@@ -5,7 +5,7 @@ import { SaveData, level } from './save';
 export interface RunStats {
   maxHp: number;
   steer: number;
-  growthRate: number;
+  growthNeed: number; // multiplier on stage food thresholds
   doubleBite: number; // chance a bite counts twice
   hitLoss: number;
   hitMin: number;
@@ -17,7 +17,7 @@ export function runStats(dino: DinoDef, save: SaveData): RunStats {
   return {
     maxHp: dino.maxHp + level(save, 'toughness'),
     steer: dino.steerSpeed * (1 + 0.1 * level(save, 'legs')),
-    growthRate: dino.growthRate,
+    growthNeed: dino.growthNeed,
     doubleBite: 0.3 * level(save, 'metabolism'),
     hitLoss: HIT_FOOD_LOSS * skin,
     hitMin: Math.round(HIT_FOOD_MIN * skin),

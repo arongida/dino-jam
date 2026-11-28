@@ -1,26 +1,50 @@
+export type AbilityId = 'roar' | 'charge' | 'dash' | 'spin';
+
+export interface AbilityDef {
+  name: string;
+  cooldown: number; // ms
+  desc: string;
+}
+
+export const ABILITIES: Record<AbilityId, AbilityDef> = {
+  roar: { name: 'ROAR', cooldown: 8000, desc: 'Shatters every\nrock nearby. Rude.' },
+  charge: { name: 'CHARGE', cooldown: 9000, desc: 'Unstoppable 1.2s.\nAlso unsteerable.' },
+  dash: { name: 'DASH', cooldown: 2200, desc: 'Quick sidestep.\nCan\'t be touched\nmid-dash.' },
+  spin: { name: 'TAIL SPIN', cooldown: 6000, desc: 'Smashes all\naround you.' },
+};
+
 export interface DinoDef {
   id: string;
   name: string;
-  texture: string;
-  anim: string;
   maxHp: number;
   steerSpeed: number; // px/s sideways
   radius: number; // collision radius in px (at hatchling size)
-  growthRate: number; // food multiplier
+  growthNeed: number; // multiplies the food needed per stage
+  ability: AbilityId;
+  cost: number; // fossils to unlock
+  blurb: string;
 }
 
 export const DINOS: Record<string, DinoDef> = {
   trex: {
-    id: 'trex',
-    name: 'T-REX',
-    texture: 'trex',
-    anim: 'trex-run',
-    maxHp: 3,
-    steerSpeed: 120,
-    radius: 5,
-    growthRate: 1,
+    id: 'trex', name: 'T-REX', maxHp: 3, steerSpeed: 120, radius: 5, growthNeed: 1,
+    ability: 'roar', cost: 0, blurb: 'Tiny arms. Big ego.\nBalanced, allegedly.',
+  },
+  trike: {
+    id: 'trike', name: 'TRICERATOPS', maxHp: 5, steerSpeed: 95, radius: 6, growthNeed: 1.3,
+    ability: 'charge', cost: 30, blurb: 'Has no brakes.\nNever needed them.',
+  },
+  raptor: {
+    id: 'raptor', name: 'VELOCIRAPTOR', maxHp: 2, steerSpeed: 165, radius: 4, growthNeed: 0.8,
+    ability: 'dash', cost: 45, blurb: 'Thinks it is in a\nmovie. Fragile ego.',
+  },
+  stego: {
+    id: 'stego', name: 'STEGOSAURUS', maxHp: 4, steerSpeed: 100, radius: 6, growthNeed: 1,
+    ability: 'spin', cost: 60, blurb: 'Brain: walnut.\nTail: murder.',
   },
 };
+
+export const DINO_ORDER = ['trex', 'trike', 'raptor', 'stego'];
 
 /**
  * In-run growth. Scales are multiples of 0.5 because the camera is zoomed 2x,
@@ -68,7 +92,7 @@ export const PAUSE_QUIPS = [
 export const FONT = '"Press Start 2P"';
 
 export const HATCH_QUIPS = [
-  "Congratulations.\nIt's a T-REX.",
+  "Congratulations.\nIt's a {name}.",
   'A star is born.\nA small, scaly star.',
   'You hatched. The meteor\nhas been notified.',
 ];

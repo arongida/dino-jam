@@ -72,7 +72,7 @@ export class NestScene extends Phaser.Scene {
     this.t.desc = this.text(PANEL_X + 2, 56, '');
     this.t.cost = this.text(PANEL_X + 2, 86, '');
     this.t.quip = this.text(PANEL_X + 2, 110, '', '#a7d66b');
-    this.text(PANEL_X + 2, 146, 'UP/DOWN  pick\nENTER    evolve\nSPACE    hatch', '#8a7a6b').setLineSpacing(2);
+    this.text(PANEL_X + 2, 146, 'UP/DOWN  pick\nENTER    evolve\nSPACE    pick dino', '#8a7a6b').setLineSpacing(2);
     this.t.stats = this.text(6, 6, '', '#8a7a6b');
     this.text(6, 16, 'THE NEST', '#f4f1de');
 
@@ -91,7 +91,7 @@ export class NestScene extends Phaser.Scene {
     kb.on('keydown-ENTER', () => this.buy());
     kb.on('keydown-SPACE', () => {
       this.cameras.main.fadeOut(250);
-      this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Run', { dino: 'trex' }));
+      this.cameras.main.once('camerafadeoutcomplete', () => this.scene.start('Select'));
     });
 
     this.tweens.add({ targets: this.cursor, alpha: 0.35, duration: 400, yoyo: true, repeat: -1 });

@@ -1,6 +1,6 @@
 import Phaser from 'phaser';
 import {
-  DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
+  ABILITIES, DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
 } from '../data/content';
 import { loadSave, writeSave, SaveData } from '../systems/save';
 import { runStats, runRewards, RunStats } from '../systems/stats';
@@ -40,6 +40,11 @@ export class RunScene extends Phaser.Scene {
   private fossils = 0; // picked up this run
   private fossilTimer = 0;
   private fossilText!: Phaser.GameObjects.Text;
+  private abilityText!: Phaser.GameObjects.Text;
+  private abilityBar!: Phaser.GameObjects.Graphics;
+  private abilityReadyAt = 0;
+  private abilityUntil = 0; // active window for charge / dash / spin
+  private ring!: Phaser.GameObjects.Graphics;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
   private ground!: Phaser.GameObjects.TileSprite;
@@ -49,12 +54,13 @@ export class RunScene extends Phaser.Scene {
   private distText!: Phaser.GameObjects.Text;
   private stageText!: Phaser.GameObjects.Text;
   private growBar!: Phaser.GameObjects.Graphics;
-  private fx!: Record<'chip' | 'leaf' | 'shell', Phaser.GameObjects.Particles.ParticleEmitter>;
+  private fx!: Record<'chip' | 'leaf' | 'shell' | 'dust', Phaser.GameObjects.Particles.ParticleEmitter>;
 
   private keys!: {
     left: Phaser.Input.Keyboard.Key[];
     right: Phaser.Input.Keyboard.Key[];
     jump: Phaser.Input.Keyboard.Key;
+    ability: Phaser.Input.Keyboard.Key;
   };
 
   private speed = START_SPEED;
@@ -80,15 +86,15 @@ export class RunScene extends Phaser.Scene {
   }
 
   init(data: { dino?: string }): void {
-    this.dino = DINOS[data.dino ?? 'trex'];
     this.save = loadSave();
+    this.dino = DINOS[data.dino ?? this.save.lastDino] ?? DINOS.trex;
     this.stats = runStats(this.dino, this.save);
     Object.assign(this, {
       speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, peakStage: 0, food: 0, sizeScale: 1,
-      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1, fossils: 0, fossilTimer: 5000,
+      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1, abilityReadyAt: 0, abilityUntil: 0, fossils: 0, fossilTimer: 5000,
     });
     this.stage = this.peakStage = this.stats.startStage;
-    this.food = STAGES[this.stage].food;
+    this.food = this.need(this.stage);
     this.sizeScale = STAGES[this.stage].scale;
     this.hp = this.maxHp();
     this.things = [];
@@ -106,13 +112,13 @@ export class RunScene extends Phaser.Scene {
     );
 
     this.shadow = this.add.image(W / 2, PLAYER_Y + 2, 'shadow').setAlpha(0.3).setVisible(false);
-    this.player = this.add.sprite(W / 2, PLAYER_Y, this.dino.texture).setDepth(3).setVisible(false);
+    this.player = this.add.sprite(W / 2, PLAYER_Y, this.dino.id).setDepth(3).setVisible(false);
 
     const burst = (tex: string) =>
       this.add.particles(0, 0, tex, {
         speed: { min: 30, max: 90 }, lifespan: 400, gravityY: 120, emitting: false,
       }).setDepth(4);
-    this.fx = { chip: burst('chip'), leaf: burst('leaf'), shell: burst('shell') };
+    this.fx = { chip: burst('chip'), leaf: burst('leaf'), shell: burst('shell'), dust: burst('dust') };
 
     // HUD
     this.distText = this.text(W - 6, 6, '0m').setOrigin(1, 0).setDepth(10);
@@ -120,6 +126,9 @@ export class RunScene extends Phaser.Scene {
     this.stageText = this.text(6, 22, STAGES[0].name, '#a7d66b').setDepth(10);
     this.add.image(W - 6, 20, 'fossil').setOrigin(1, 0.5).setDepth(10);
     this.fossilText = this.text(W - 20, 16, '0').setOrigin(1, 0).setDepth(10);
+    this.abilityBar = this.add.graphics().setDepth(10);
+    this.abilityText = this.text(6, 34, ABILITIES[this.dino.ability].name, '#8a7a6b').setDepth(10);
+    this.ring = this.add.graphics().setDepth(4);
     this.refreshHud();
 
     const kb = this.input.keyboard!;
@@ -128,6 +137,7 @@ export class RunScene extends Phaser.Scene {
       left: [kb.addKey(K.A), kb.addKey(K.LEFT)],
       right: [kb.addKey(K.D), kb.addKey(K.RIGHT)],
       jump: kb.addKey(K.SPACE),
+      ability: kb.addKey(K.SHIFT),
     };
     kb.on('keydown-P', () => this.pause());
     // keys released while paused never reached this scene; clear them
@@ -155,10 +165,10 @@ export class RunScene extends Phaser.Scene {
     this.time.delayedCall(1350, () => {
       this.fx.shell.explode(14, egg.x, egg.y);
       egg.destroy();
-      this.player.setVisible(true).play(this.dino.anim);
+      this.player.setVisible(true).play(`${this.dino.id}-run`);
       this.shadow.setVisible(true);
-      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS), '#f4f1de', 50, 3200);
-      const hint = this.text(W / 2, 92, 'A/D steer   SPACE jump\nEat plants to grow\n\nPress any key to run', '#c8ec8a')
+      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS).replace('{name}', this.dino.name), '#f4f1de', 50, 3200);
+      const hint = this.text(W / 2, 92, `A/D steer  SPACE jump\nSHIFT ${ABILITIES[this.dino.ability].name}\nEat plants to grow\n\nPress any key to run`, '#c8ec8a')
         .setOrigin(0.5).setAlign('center').setDepth(10);
       this.tweens.add({ targets: hint, alpha: 0.4, duration: 500, yoyo: true, repeat: -1, delay: 1500 });
       // the world waits for you; the fallback timer covers AFK hatchlings
@@ -182,7 +192,8 @@ export class RunScene extends Phaser.Scene {
 
     // world scroll
     this.speed = Math.min(MAX_SPEED, this.speed + SPEED_RAMP * dt);
-    const scroll = this.speed * dt;
+    const charging = this.dino.ability === 'charge' && time < this.abilityUntil;
+    const scroll = this.speed * dt * (charging ? 1.8 : 1);
     this.ground.tilePositionY -= scroll;
     for (const w of this.walls) w.tilePositionY -= scroll;
     this.distance += scroll / 16;
@@ -192,20 +203,23 @@ export class RunScene extends Phaser.Scene {
     const left = this.keys.left.some((k) => k.isDown);
     const right = this.keys.right.some((k) => k.isDown);
     const target = (Number(right) - Number(left)) * this.stats.steer * st.steer;
-    this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * (target === 0 ? 40 : 25)));
+    if (!charging) this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * (target === 0 ? 40 : 25)));
     const halfW = 7 * this.sizeScale;
     this.player.x = Phaser.Math.Clamp(this.player.x + this.vx * dt, MIN_X - 6 + halfW, MAX_X + 6 - halfW);
 
     // jump
     if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && !this.jumping) this.jump();
+    if (Phaser.Input.Keyboard.JustDown(this.keys.ability) && time >= this.abilityReadyAt) this.useAbility(time);
+    this.drawAbilityBar(time);
     this.player.y = PLAYER_Y - this.z;
     this.player.setScale(this.sizeScale * (1 + this.z / 50));
     this.shadow.setPosition(this.player.x, PLAYER_Y + 2 * this.sizeScale)
       .setScale(this.sizeScale * (1 - this.z / 40));
     this.player.anims.timeScale = (this.speed / START_SPEED) * this.slowmo;
 
-    const invuln = time < this.invulnUntil;
-    this.player.setAlpha(invuln && Math.floor(time / 80) % 2 === 0 ? 0.3 : 1);
+    const abilityOn = time < this.abilityUntil;
+    const invuln = time < this.invulnUntil || abilityOn;
+    this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 80) % 2 === 0 ? 0.3 : 1);
 
     // spawning
     const difficulty = (this.speed - START_SPEED) / (MAX_SPEED - START_SPEED); // 0..1
@@ -230,8 +244,11 @@ export class RunScene extends Phaser.Scene {
     // move + collide
     const grounded = this.z < 6;
     const playerR = this.dino.radius * this.sizeScale;
+    // charge and tail spin plough through everything they touch
+    const ploughAll = abilityOn && (this.dino.ability === 'charge' || this.dino.ability === 'spin');
+    const reach = this.dino.ability === 'spin' && abilityOn ? 22 * this.sizeScale : playerR;
     for (const t of [...this.things]) {
-      t.y += (this.speed + t.extraVy) * dt;
+      t.y += (this.speed * (charging ? 1.8 : 1) + t.extraVy) * dt;
       t.x += t.vx * dt;
       if (t.x < MIN_X || t.x > MAX_X) {
         t.vx *= -1;
@@ -242,14 +259,14 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       const d = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y);
-      if (d > playerR + t.r) continue;
+      if (d > (t.value > 0 || t.kind === 'fossil' ? playerR : reach) + t.r) continue;
 
       if (t.kind === 'fossil') {
         this.collectFossil(t);
       } else if (t.value > 0) {
         this.eat(t);
       } else if (grounded) {
-        if (st.smash >= t.smashLevel) {
+        if (ploughAll || st.smash >= t.smashLevel) {
           this.smash(t, true);
         } else if (!invuln) {
           this.smash(t, false);
@@ -300,6 +317,67 @@ export class RunScene extends Phaser.Scene {
   }
 
   // ---------------------------------------------------------------- actions
+  // ---------------------------------------------------------------- abilities
+  private useAbility(time: number): void {
+    const ab = ABILITIES[this.dino.ability];
+    this.abilityReadyAt = time + ab.cooldown;
+    switch (this.dino.ability) {
+      case 'roar': {
+        const radius = 70;
+        this.floater(this.player.x, this.player.y - 24, 'RAWR', '#ffe08a');
+        this.cameras.main.shake(250, 0.012);
+        const ring = { r: 6 };
+        this.tweens.add({
+          targets: ring, r: radius, duration: 300, ease: 'Quad.Out',
+          onUpdate: () =>
+            this.ring.clear().lineStyle(2, 0xffe08a, 1 - ring.r / radius).strokeCircle(this.player.x, this.player.y, ring.r),
+          onComplete: () => this.ring.clear(),
+        });
+        for (const t of [...this.things])
+          if (t.value === 0 && t.kind !== 'fossil' && Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y) < radius)
+            this.smash(t, true);
+        break;
+      }
+      case 'charge':
+        this.abilityUntil = time + 1200;
+        this.floater(this.player.x, this.player.y - 24, 'NO BRAKES', '#ff8a70');
+        this.cameras.main.shake(1200, 0.003);
+        this.time.addEvent({
+          delay: 60, repeat: 18,
+          callback: () => this.fx.dust.explode(3, this.player.x, this.player.y + 8 * this.sizeScale),
+        });
+        break;
+      case 'dash': {
+        const left = this.keys.left.some((k) => k.isDown);
+        const right = this.keys.right.some((k) => k.isDown);
+        const dir = right ? 1 : left ? -1 : Math.sign(this.vx) || 1;
+        this.abilityUntil = time + 260;
+        const halfW = 7 * this.sizeScale;
+        const tx = Phaser.Math.Clamp(this.player.x + dir * 56, MIN_X - 6 + halfW, MAX_X + 6 - halfW);
+        this.tweens.add({ targets: this.player, x: tx, duration: 140, ease: 'Quad.Out' });
+        this.player.setTintFill(0xc8d8ff);
+        this.time.delayedCall(140, () => this.player.clearTint());
+        this.fx.dust.explode(6, this.player.x, this.player.y);
+        break;
+      }
+      case 'spin':
+        this.abilityUntil = time + 500;
+        this.tweens.add({ targets: this.player, angle: 360, duration: 500, onComplete: () => this.player.setAngle(0) });
+        this.floater(this.player.x, this.player.y - 24, 'WHEEE', '#ffe08a');
+        break;
+    }
+  }
+
+  private drawAbilityBar(time: number): void {
+    const ab = ABILITIES[this.dino.ability];
+    const ready = time >= this.abilityReadyAt;
+    const p = ready ? 1 : 1 - (this.abilityReadyAt - time) / ab.cooldown;
+    this.abilityBar.clear()
+      .fillStyle(0x1b1424).fillRect(6, 44, 52, 4)
+      .fillStyle(ready ? 0xffe08a : 0x6a6488).fillRect(7, 45, Math.round(50 * p), 2);
+    this.abilityText.setColor(ready ? '#ffe08a' : '#8a7a6b');
+  }
+
   private jump(): void {
     this.jumping = true;
     this.tweens.add({
@@ -325,7 +403,7 @@ export class RunScene extends Phaser.Scene {
 
   private eat(t: Thing): void {
     this.fx.leaf.explode(6, t.x, t.y);
-    let gain = t.value * this.stats.growthRate;
+    let gain = t.value;
     if (Math.random() < this.stats.doubleBite) {
       gain *= 2;
       this.fx.leaf.explode(10, t.x, t.y);
@@ -338,7 +416,7 @@ export class RunScene extends Phaser.Scene {
       this.time.delayedCall(90, () => this.player.clearTint());
     }
     this.remove(t);
-    while (this.stage < STAGES.length - 1 && this.food >= STAGES[this.stage + 1].food) this.grow();
+    while (this.stage < STAGES.length - 1 && this.food >= this.need(this.stage + 1)) this.grow();
     this.refreshHud();
   }
 
@@ -376,7 +454,7 @@ export class RunScene extends Phaser.Scene {
     const loss = Math.max(this.stats.hitMin, Math.round(this.food * this.stats.hitLoss));
     this.food = Math.max(0, this.food - loss);
     let shrunk = false;
-    while (this.stage > 0 && this.food < STAGES[this.stage].food) {
+    while (this.stage > 0 && this.food < this.need(this.stage)) {
       this.stage--;
       shrunk = true;
     }
@@ -399,6 +477,11 @@ export class RunScene extends Phaser.Scene {
     if (this.dead || this.scene.isPaused()) return;
     this.scene.pause();
     this.scene.launch('Pause', { dino: this.dino.id });
+  }
+
+  /** Food needed to reach a stage for this dino. */
+  private need(stage: number): number {
+    return Math.round(STAGES[stage].food * this.stats.growthNeed);
   }
 
   private maxHp(): number {
@@ -452,7 +535,7 @@ export class RunScene extends Phaser.Scene {
 
     const cur = STAGES[this.stage];
     const next = STAGES[this.stage + 1];
-    const p = next ? (this.food - cur.food) / (next.food - cur.food) : 1;
+    const p = next ? (this.food - this.need(this.stage)) / (this.need(this.stage + 1) - this.need(this.stage)) : 1;
     this.growBar.clear()
       .fillStyle(0x1b1424).fillRect(6, 15, 52, 5)
       .fillStyle(next ? 0x7cc04f : 0xffe08a).fillRect(7, 16, Math.round(50 * Phaser.Math.Clamp(p, 0, 1)), 3);
