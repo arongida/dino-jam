@@ -7,7 +7,6 @@ export interface RunStats {
   steer: number;
   growthRate: number;
   doubleBite: number; // chance a bite counts twice
-  magnet: number; // extra px radius that pulls food in
   hitLoss: number;
   hitMin: number;
   startStage: number;
@@ -20,7 +19,6 @@ export function runStats(dino: DinoDef, save: SaveData): RunStats {
     steer: dino.steerSpeed * (1 + 0.1 * level(save, 'legs')),
     growthRate: dino.growthRate,
     doubleBite: 0.3 * level(save, 'metabolism'),
-    magnet: 12 * level(save, 'metabolism'),
     hitLoss: HIT_FOOD_LOSS * skin,
     hitMin: Math.round(HIT_FOOD_MIN * skin),
     startStage: level(save, 'bloomer') > 0 ? 1 : 0,

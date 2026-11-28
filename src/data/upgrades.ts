@@ -9,7 +9,7 @@ export interface UpgradeDef {
 export const UPGRADES: UpgradeDef[] = [
   { id: 'toughness', name: 'TOUGHNESS', desc: '+1 heart per level.\nBones like a shed.', costs: [5, 12, 25] },
   { id: 'legs', name: 'LEGS', desc: '+10% steering/level.\nKnees, finally.', costs: [5, 10, 20] },
-  { id: 'metabolism', name: 'METABOLISM', desc: '+30% double bites\n/lvl. Food comes to you.', costs: [8, 18, 35] },
+  { id: 'metabolism', name: 'METABOLISM', desc: '+30% chance/level\nof a double bite.', costs: [8, 18, 35] },
   { id: 'skin', name: 'THICK SKIN', desc: 'Hits cost 25% less\ngrowth. Leathery.', costs: [10, 25] },
   { id: 'bloomer', name: 'EARLY BLOOMER', desc: 'Hatch as a Juvenile.\nSkip the cringe.', costs: [40] },
 ];

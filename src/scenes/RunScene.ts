@@ -242,12 +242,6 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       const d = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y);
-      // metabolism: food within reach drifts toward your mouth
-      if (t.value > 0 && this.stats.magnet > 0 && d < playerR + t.r + this.stats.magnet) {
-        const pull = (140 * dt) / Math.max(d, 1);
-        t.x += (this.player.x - t.x) * pull;
-        t.y += (this.player.y - t.y) * pull;
-      }
       if (d > playerR + t.r) continue;
 
       if (t.kind === 'fossil') {
