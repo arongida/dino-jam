@@ -61,6 +61,8 @@ export class RunScene extends Phaser.Scene {
   private foodTimer = 0;
   private started = false;
   private dead = false;
+  private slowmo = 1; // world time multiplier, dipped for dramatic moments
+  private slowTween?: Phaser.Tweens.Tween;
 
   constructor() {
     super('Run');
@@ -70,7 +72,7 @@ export class RunScene extends Phaser.Scene {
     this.dino = DINOS[data.dino ?? 'trex'];
     Object.assign(this, {
       speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, food: 0, sizeScale: 1,
-      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false,
+      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1,
     });
     this.hp = this.dino.maxHp;
     this.things = [];
@@ -129,18 +131,27 @@ export class RunScene extends Phaser.Scene {
       egg.destroy();
       this.player.setVisible(true).play(this.dino.anim);
       this.shadow.setVisible(true);
-      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS), '#f4f1de', 60);
-      const hint = this.text(W / 2, 98, 'A/D steer   SPACE jump\nEat plants to grow', '#c8ec8a')
+      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS), '#f4f1de', 50, 3200);
+      const hint = this.text(W / 2, 92, 'A/D steer   SPACE jump\nEat plants to grow\n\nPress any key to run', '#c8ec8a')
         .setOrigin(0.5).setAlign('center').setDepth(10);
-      this.tweens.add({ targets: hint, alpha: 0, delay: 3000, duration: 800, onComplete: () => hint.destroy() });
-      this.started = true;
+      this.tweens.add({ targets: hint, alpha: 0.4, duration: 500, yoyo: true, repeat: -1, delay: 1500 });
+      // the world waits for you; the fallback timer covers AFK hatchlings
+      const go = () => {
+        if (this.started) return;
+        this.started = true;
+        this.tweens.killTweensOf(hint);
+        this.tweens.add({ targets: hint, alpha: 0, duration: 300, onComplete: () => hint.destroy() });
+      };
+      this.time.delayedCall(400, () => this.input.keyboard!.once('keydown', go));
+      this.time.delayedCall(4000, go);
     });
   }
 
   // ---------------------------------------------------------------- loop
   update(time: number, deltaMs: number): void {
     if (!this.started || this.dead) return;
-    const dt = Math.min(deltaMs, 50) / 1000;
+    const dt = (Math.min(deltaMs, 50) / 1000) * this.slowmo;
+    const worldMs = deltaMs * this.slowmo;
     const st = STAGES[this.stage];
 
     // world scroll
@@ -165,19 +176,19 @@ export class RunScene extends Phaser.Scene {
     this.player.setScale(this.sizeScale * (1 + this.z / 50));
     this.shadow.setPosition(this.player.x, PLAYER_Y + 2 * this.sizeScale)
       .setScale(this.sizeScale * (1 - this.z / 40));
-    this.player.anims.timeScale = this.speed / START_SPEED;
+    this.player.anims.timeScale = (this.speed / START_SPEED) * this.slowmo;
 
     const invuln = time < this.invulnUntil;
     this.player.setAlpha(invuln && Math.floor(time / 80) % 2 === 0 ? 0.3 : 1);
 
     // spawning
     const difficulty = (this.speed - START_SPEED) / (MAX_SPEED - START_SPEED); // 0..1
-    this.obstacleTimer -= deltaMs;
+    this.obstacleTimer -= worldMs;
     if (this.obstacleTimer <= 0) {
       this.spawnObstacle(difficulty);
       this.obstacleTimer = Phaser.Math.Linear(1300, 480, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
     }
-    this.foodTimer -= deltaMs;
+    this.foodTimer -= worldMs;
     if (this.foodTimer <= 0) {
       this.spawnFood();
       this.foodTimer = Phaser.Math.FloatBetween(450, 1000);
@@ -285,7 +296,11 @@ export class RunScene extends Phaser.Scene {
     this.player.setTintFill(0xffffff);
     this.time.delayedCall(120, () => this.player.clearTint());
     this.cameras.main.shake(200, 0.006);
-    this.popup(`${st.name}!\n${st.quip}`, '#ffe08a', 56);
+    this.popup(`${st.name}!\n${st.quip}`, '#ffe08a', 46);
+    // anime moment: drop to 20% speed, hold, then ease back to full
+    this.slowTween?.stop();
+    this.slowmo = 0.2;
+    this.slowTween = this.tweens.add({ targets: this, slowmo: 1, delay: 500, duration: 1400, ease: 'Quad.In' });
   }
 
   private smash(t: Thing, ploughed: boolean): void {
@@ -343,10 +358,18 @@ export class RunScene extends Phaser.Scene {
     this.stageText.setText(cur.name);
   }
 
-  private popup(msg: string, color: string, y: number): void {
-    const t = this.text(W / 2, y, msg, color).setOrigin(0.5).setAlign('center').setDepth(11).setScale(0.6);
-    this.tweens.add({ targets: t, scale: 1, duration: 250, ease: 'Back.Out' });
-    this.tweens.add({ targets: t, alpha: 0, y: y - 10, delay: 1800, duration: 500, onComplete: () => t.destroy() });
+  private popup(msg: string, color: string, y: number, hold = 2600): void {
+    const t = this.text(W / 2, y, msg, color).setOrigin(0.5).setAlign('center').setDepth(12);
+    const panel = this.add
+      .rectangle(W / 2, y, Math.ceil(t.width) + 12, Math.ceil(t.height) + 8, 0x12101a, 0.7)
+      .setDepth(11);
+    const group = [t, panel];
+    group.forEach((o) => o.setScale(0.6));
+    this.tweens.add({ targets: group, scale: 1, duration: 250, ease: 'Back.Out' });
+    this.tweens.add({
+      targets: group, alpha: 0, y: y - 10, delay: hold, duration: 500,
+      onComplete: () => group.forEach((o) => o.destroy()),
+    });
   }
 
   private text(x: number, y: number, s: string, color = '#f4f1de'): Phaser.GameObjects.Text {
