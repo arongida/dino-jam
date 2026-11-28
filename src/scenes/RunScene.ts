@@ -15,9 +15,9 @@ const MIN_X = WALL + 6;
 const MAX_X = W - WALL - 6;
 const PLAYER_Y = 132;
 
-const START_SPEED = 55; // world scroll px/s
-const MAX_SPEED = 150;
-const SPEED_RAMP = 1.1; // px/s gained per second (~90s to max)
+const START_SPEED = 62; // world scroll px/s
+const MAX_SPEED = 170;
+const SPEED_RAMP = 1.4; // px/s gained per second (~90s to max)
 const JUMP_HEIGHT = 14;
 const JUMP_MS = 560;
 const INVULN_MS = 1200;
@@ -45,6 +45,7 @@ interface Thing extends Phaser.GameObjects.Sprite {
   rect?: { x0: number; x1: number; h: number }; // box collider, x relative to t.x
   timer: number; // ms until onExpire
   onExpire?: () => void;
+  onRemove?: () => void; // cleanup for things it owns (fireball, warning mark)
   target?: Thing; // what a mammal is stealing
   fleeing: boolean;
 }
@@ -272,7 +273,7 @@ export class RunScene extends Phaser.Scene {
     this.obstacleTimer -= worldMs;
     if (this.obstacleTimer <= 0) {
       this.spawnHazard(pick(biome.hazards), difficulty);
-      this.obstacleTimer = Phaser.Math.Linear(1300, 520, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
+      this.obstacleTimer = Phaser.Math.Linear(1050, 380, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
     }
     this.enemyTimer -= worldMs;
     if (this.enemyTimer <= 0) {
@@ -534,20 +535,20 @@ export class RunScene extends Phaser.Scene {
         return;
       }
       case 'meteorite': {
-        const x = Phaser.Math.Clamp(this.player.x + Phaser.Math.Between(-50, 50), MIN_X, MAX_X);
+        // aimed at a spot near you on screen (not on the scrolling ground), so it always lands
+        const x = Phaser.Math.Clamp(this.player.x + Phaser.Math.Between(-45, 45), MIN_X, MAX_X);
         const t = this.spawn('meteorite', 'shadow');
-        t.setPosition(x, Phaser.Math.Between(40, 90)).setAlpha(0.45).setScale(0.3).setDepth(0.9);
-        t.harmless = true;
-        t.timer = 1300;
-        this.tweens.add({ targets: t, scale: 2.2, duration: 1300 });
+        t.setPosition(x, PLAYER_Y + Phaser.Math.Between(-40, 10)).setAlpha(0.45).setScale(0.3).setDepth(0.9);
+        Object.assign(t, { harmless: true, scrolls: false, timer: 1100 });
+        this.tweens.add({ targets: t, scale: 2.2, duration: 1100 });
         const fb = this.add.image(-99, -99, 'fireball').setDepth(14);
         const p = { v: 0 };
         this.tweens.add({
-          targets: p, v: 1, delay: 850, duration: 450, ease: 'Quad.In',
-          onUpdate: () => t.active && fb.setPosition(t.x + 60 * (1 - p.v), t.y - 130 * (1 - p.v)),
+          targets: p, v: 1, delay: 650, duration: 450, ease: 'Quad.In',
+          onUpdate: () => fb.active && fb.setPosition(t.x + 60 * (1 - p.v), t.y - 130 * (1 - p.v)),
         });
+        t.onRemove = () => fb.destroy();
         t.onExpire = () => {
-          fb.destroy();
           this.impact(t.x, t.y);
           this.remove(t);
         };
@@ -576,9 +577,11 @@ export class RunScene extends Phaser.Scene {
     this.tweens.add({ targets: mark, alpha: 0.2, duration: 120, yoyo: true, repeat: -1 });
     const follow = () => w.active && mark.setPosition(w.x, w.y);
     this.events.on(Phaser.Scenes.Events.UPDATE, follow);
-    w.onExpire = () => {
+    w.onRemove = () => {
       this.events.off(Phaser.Scenes.Events.UPDATE, follow);
       mark.destroy();
+    };
+    w.onExpire = () => {
       then(w);
       this.remove(w);
     };
@@ -617,13 +620,13 @@ export class RunScene extends Phaser.Scene {
       }
       case 'rival': {
         const left = Math.random() < 0.5;
-        const y = Phaser.Math.Between(30, 80);
-        this.warn(left ? MIN_X : MAX_X, y, true, 1000, (w) => {
+        const y = Phaser.Math.Between(PLAYER_Y - 45, PLAYER_Y + 5);
+        this.warn(left ? MIN_X : MAX_X, y, false, 900, (w) => {
           const others = DINO_ORDER.filter((d) => d !== this.dino.id);
           const t = this.spawn('rival', Phaser.Utils.Array.GetRandom(others));
           t.play(`${t.texture.key}-run`);
           t.setPosition(left ? WALL - 10 : W - WALL + 10, w.y).setAngle(left ? 90 : -90).setTint(0xff8080);
-          Object.assign(t, { vx: left ? 210 : -210, r: 7, smashLevel: 2 });
+          Object.assign(t, { vx: left ? 230 : -230, r: 7, smashLevel: 2, scrolls: false });
         });
         return;
       }
@@ -637,9 +640,9 @@ export class RunScene extends Phaser.Scene {
 
   /** Mosquitoes don't hurt; they drink your growth. */
   private bitten(t: Thing): void {
-    this.floater(t.x, t.y - 8, 'bzzt -3', '#e04050');
+    this.floater(t.x, t.y - 8, 'bzzt -4', '#e04050');
     this.remove(t);
-    this.food = Math.max(0, this.food - 3);
+    this.food = Math.max(0, this.food - 4);
     const prevStage = this.stage;
     while (this.stage > 0 && this.food < this.need(this.stage)) this.stage--;
     if (this.stage !== prevStage) this.shrinkTo();
@@ -661,7 +664,7 @@ export class RunScene extends Phaser.Scene {
     Object.assign(t, {
       kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0,
       terrain: false, harmless: false, bounce: false, scrolls: true, rect: undefined, timer: 0,
-      onExpire: undefined, target: undefined, fleeing: false,
+      onExpire: undefined, onRemove: undefined, target: undefined, fleeing: false,
     });
     t.setDepth(2);
     this.things.push(t);
@@ -669,6 +672,8 @@ export class RunScene extends Phaser.Scene {
   }
 
   private remove(t: Thing): void {
+    t.onRemove?.();
+    t.onRemove = undefined;
     this.things.splice(this.things.indexOf(t), 1);
     t.destroy();
   }
@@ -908,12 +913,13 @@ export class RunScene extends Phaser.Scene {
     const quip = Phaser.Utils.Array.GetRandom(DEATH_QUIPS[cause] ?? ['You died. Shocking.']);
     this.add.rectangle(0, 0, W, H, 0x12101a, 0.8).setOrigin(0).setDepth(20);
     const lines = [
-      this.text(W / 2, 22, 'EXTINCT.', '#e04050').setFontSize(16),
-      this.text(W / 2, 42, `Cause of death: ${CAUSE_NAMES[cause] ?? cause}.`),
-      this.text(W / 2, 62, quip, '#a7d66b').setAlign('center'),
-      this.text(W / 2, 88, `${dist}m${newBest ? '  NEW BEST!' : ''}   Peak: ${STAGES[this.peakStage].name}`, newBest ? '#ffe08a' : '#f4f1de'),
-      this.text(W / 2, 106, `Fossils: ${reward.found} found  +${reward.dist} distance  +${reward.size} size`, '#efe2c4'),
-      this.text(W / 2, 120, `${reward.bonus ? `+${reward.bonus} meteor   ` : ''}= ${reward.total}  (bank: ${this.save.fossils})`, '#ffe08a'),
+      this.text(W / 2, 20, 'EXTINCT.', '#e04050').setFontSize(16),
+      this.text(W / 2, 40, `Cause of death: ${CAUSE_NAMES[cause] ?? cause}.`),
+      this.text(W / 2, 60, quip, '#a7d66b').setAlign('center'),
+      this.text(W / 2, 86, `${dist}m${newBest ? '  NEW BEST!' : ''}`, newBest ? '#ffe08a' : '#f4f1de'),
+      this.text(W / 2, 98, `Peak: ${STAGES[this.peakStage].name}`),
+      this.text(W / 2, 116, `${reward.found} found  +${reward.dist} distance  +${reward.size} size`, '#efe2c4'),
+      this.text(W / 2, 128, `${reward.bonus ? `+${reward.bonus} meteor  ` : ''}= ${reward.total}  (bank ${this.save.fossils})`, '#ffe08a'),
       this.text(W / 2, 150, 'SPACE: Nest    R: run again', '#8a7a6b'),
     ];
     lines.forEach((t, i) => {
