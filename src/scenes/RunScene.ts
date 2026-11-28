@@ -464,7 +464,7 @@ export class RunScene extends Phaser.Scene {
     this.finale = true;
     this.started = false; // freeze the world
     const fb = this.add.image(W + 40, -60, 'fireball').setScale(8).setDepth(15);
-    this.cameras.main.shake(1400, 0.01);
+    this.cameras.main.shake(1400, 0.003);
     this.popup("IT'S HERE.", '#ff8a70', 60, 900);
     this.tweens.add({
       targets: fb, x: this.player.x, y: this.player.y, scale: 16, duration: 1300, ease: 'Quad.In',
@@ -559,7 +559,7 @@ export class RunScene extends Phaser.Scene {
 
   private impact(x: number, y: number): void {
     this.fx.ember.explode(18, x, y);
-    this.cameras.main.shake(180, 0.012);
+    this.cameras.main.shake(100, 0.002);
     for (const o of [...this.things])
       if (!untouchable(o) && Phaser.Math.Distance.Between(o.x, o.y, x, y) < 18) this.smash(o, true);
     const now = this.game.loop.time; // same clock update() uses for invuln
