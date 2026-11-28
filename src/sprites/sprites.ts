@@ -2,6 +2,7 @@ import Phaser from 'phaser';
 import { gridTexture, procTexture, seededRandom, withOutline, Palette } from './pixels';
 import { buildDinoFrames, DINO_SPECS, DINO_PALETTES } from './dinoParts';
 import { fernRows } from './plants';
+import { generateBiomeSprites } from './biomeSprites';
 
 const OUTLINE = '#1b1424';
 
@@ -96,6 +97,7 @@ function rockTexture(scene: Phaser.Scene, key: string, size: number, frames: num
 
 /** Generate every texture + animation the game uses. Call once in Boot. */
 export function generateSprites(scene: Phaser.Scene): void {
+  generateBiomeSprites(scene);
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
   gridTexture(scene, 'fern', [withOutline(fernRows())], FOOD_PAL);
   gridTexture(scene, 'fruit', [withOutline(FRUIT)], FOOD_PAL);

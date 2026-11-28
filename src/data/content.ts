@@ -107,6 +107,17 @@ export const DEATH_QUIPS: Record<string, string[]> = {
     'Natural selection has\nreviewed your application.',
     'Somewhere, a mammal\nis laughing at you.',
   ],
+  log: [
+    'A tree fell in the forest.\nYou heard it. Briefly.',
+    'Timber.',
+  ],
+  tar: ['Preserved for future\nmuseums. Congrats.'],
+  lava: ['You found out why\nthe floor is lava.', 'Medium rare.'],
+  meteorite: ['A small preview of\nthe main event.', 'Hit by space.\nRare. Not special.'],
+  mosquito: ['Drained by bugs.\nTruly a legacy.'],
+  ptero: ['Technically not a\ndinosaur. Still won.', 'Death from above.\nWith a beak.'],
+  rival: ['Out-dino\'d.', 'He had right of way.'],
+  meteor: ['It was always going\nto end like this.', 'Extinction: achieved.\nRight on schedule.'],
   rock: [
     "Killed by a rock that\nwasn't even moving.",
     'The rock was there first.\nThe rock always wins.',

@@ -28,8 +28,8 @@ export function runStats(dino: DinoDef, save: SaveData): RunStats {
 }
 
 /** Fossils paid out at the end of a run, on top of the ones picked up. */
-export function runRewards(found: number, distance: number, peakStage: number) {
+export function runRewards(found: number, distance: number, peakStage: number, bonus = 0) {
   const dist = Math.floor(distance / 25);
   const size = peakStage * 4;
-  return { found, dist, size, total: found + dist + size };
+  return { found, dist, size, bonus, total: found + dist + size + bonus };
 }

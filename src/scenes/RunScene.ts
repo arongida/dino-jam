@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
 import {
-  ABILITIES, DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
+  ABILITIES, DINOS, DINO_ORDER, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
 } from '../data/content';
 import { loadSave, writeSave, SaveData } from '../systems/save';
+import { BIOMES, METEOR_AT, METEOR_BONUS, HazardKind, EnemyKind } from '../data/biomes';
 import { runStats, runRewards, RunStats } from '../systems/stats';
 
 // World is 320x180 art pixels; the camera is zoomed 2x (see main.ts) so
@@ -21,7 +22,10 @@ const JUMP_HEIGHT = 14;
 const JUMP_MS = 560;
 const INVULN_MS = 1200;
 
-type Kind = 'boulder' | 'rock' | 'fern' | 'fruit' | 'fossil';
+type Kind =
+  | 'boulder' | 'rock' | 'log' | 'tar' | 'lava' | 'meteorite'
+  | 'fern' | 'fruit' | 'fossil'
+  | 'mammal' | 'mosquito' | 'ptero' | 'rival' | 'warn';
 
 interface Thing extends Phaser.GameObjects.Sprite {
   kind: Kind;
@@ -33,7 +37,32 @@ interface Thing extends Phaser.GameObjects.Sprite {
   heal: number; // hearts restored when eaten
   launched: boolean; // bowled by a tail spin
   combo: number;
+  // hazards / enemies
+  terrain: boolean; // tar, lava: can't be smashed, bowled or roared away
+  harmless: boolean; // warnings, scared enemies, lava still warming up
+  bounce: boolean; // bounces off the side walls
+  scrolls: boolean; // moves with the ground
+  rect?: { x0: number; x1: number; h: number }; // box collider, x relative to t.x
+  timer: number; // ms until onExpire
+  onExpire?: () => void;
+  target?: Thing; // what a mammal is stealing
+  fleeing: boolean;
 }
+
+/** Things that abilities and bowled rocks can't touch. */
+const untouchable = (t: Thing) =>
+  t.terrain || t.kind === 'warn' || t.kind === 'meteorite' || t.kind === 'fossil' || t.value > 0;
+
+function pick<K extends string>(weights: Partial<Record<K, number>>): K {
+  const entries = Object.entries(weights) as [K, number][];
+  let r = Math.random() * entries.reduce((n, [, w]) => n + w, 0);
+  for (const [k, w] of entries) if ((r -= w) <= 0) return k;
+  return entries[0][0];
+}
+
+const CAUSE_NAMES: Record<string, string> = {
+  log: 'tree', ptero: 'pterosaur', rival: 'rival dino', meteor: 'THE meteor',
+};
 
 export class RunScene extends Phaser.Scene {
   private dino!: DinoDef;
@@ -47,6 +76,12 @@ export class RunScene extends Phaser.Scene {
   private abilityReadyAt = 0;
   private abilityUntil = 0; // active window for charge / dash / spin
   private ring!: Phaser.GameObjects.Graphics;
+  private progress!: Phaser.GameObjects.Graphics;
+  private enemyTimer = 0;
+  private biome = 0;
+  private inTar = false;
+  private finale = false;
+  private fading: Phaser.GameObjects.TileSprite[] = []; // previous biome, still scrolling while it fades
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
   private ground!: Phaser.GameObjects.TileSprite;
@@ -56,7 +91,7 @@ export class RunScene extends Phaser.Scene {
   private distText!: Phaser.GameObjects.Text;
   private stageText!: Phaser.GameObjects.Text;
   private growBar!: Phaser.GameObjects.Graphics;
-  private fx!: Record<'chip' | 'leaf' | 'shell' | 'dust', Phaser.GameObjects.Particles.ParticleEmitter>;
+  private fx!: Record<'chip' | 'leaf' | 'shell' | 'dust' | 'ember', Phaser.GameObjects.Particles.ParticleEmitter>;
 
   private keys!: {
     left: Phaser.Input.Keyboard.Key[];
@@ -93,7 +128,7 @@ export class RunScene extends Phaser.Scene {
     this.stats = runStats(this.dino, this.save);
     Object.assign(this, {
       speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, peakStage: 0, food: 0, sizeScale: 1,
-      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1, abilityReadyAt: 0, abilityUntil: 0, fossils: 0, fossilTimer: 5000,
+      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1, abilityReadyAt: 0, abilityUntil: 0, enemyTimer: 4000, biome: 0, inTar: false, finale: false, fossils: 0, fossilTimer: 5000,
     });
     this.stage = this.peakStage = this.stats.startStage;
     this.food = this.need(this.stage);
@@ -102,12 +137,13 @@ export class RunScene extends Phaser.Scene {
     this.things = [];
     this.hearts = [];
     this.walls = [];
+    this.fading = [];
   }
 
   create(): void {
     this.cameras.main.setZoom(2).centerOn(W / 2, H / 2);
 
-    this.ground = this.add.tileSprite(0, 0, W, H, 'ground-jungle').setOrigin(0);
+    this.ground = this.add.tileSprite(0, 0, W, H, BIOMES[0].ground).setOrigin(0);
     this.walls.push(this.add.tileSprite(0, 0, WALL, H, 'foliage').setOrigin(0).setDepth(5));
     this.walls.push(
       this.add.tileSprite(W - WALL, 0, WALL, H, 'foliage').setOrigin(0).setFlipX(true).setDepth(5),
@@ -120,7 +156,7 @@ export class RunScene extends Phaser.Scene {
       this.add.particles(0, 0, tex, {
         speed: { min: 30, max: 90 }, lifespan: 400, gravityY: 120, emitting: false,
       }).setDepth(4);
-    this.fx = { chip: burst('chip'), leaf: burst('leaf'), shell: burst('shell'), dust: burst('dust') };
+    this.fx = { chip: burst('chip'), leaf: burst('leaf'), shell: burst('shell'), dust: burst('dust'), ember: burst('ember') };
 
     // HUD
     this.distText = this.text(W - 6, 6, '0m').setOrigin(1, 0).setDepth(10);
@@ -131,6 +167,7 @@ export class RunScene extends Phaser.Scene {
     this.abilityBar = this.add.graphics().setDepth(10);
     this.abilityText = this.text(6, 34, ABILITIES[this.dino.ability].name, '#8a7a6b').setDepth(10);
     this.ring = this.add.graphics().setDepth(4);
+    this.progress = this.add.graphics().setDepth(10);
     this.refreshHud();
 
     const kb = this.input.keyboard!;
@@ -169,8 +206,8 @@ export class RunScene extends Phaser.Scene {
       egg.destroy();
       this.player.setVisible(true).play(`${this.dino.id}-run`);
       this.shadow.setVisible(true);
-      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS).replace('{name}', this.dino.name), '#f4f1de', 50, 3200);
-      const hint = this.text(W / 2, 92, `A/D steer  SPACE jump\nSHIFT ${ABILITIES[this.dino.ability].name}\nEat plants to grow\n\nPress any key to run`, '#c8ec8a')
+      this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS).replace('{name}', this.dino.name), '#f4f1de', 36, 3200);
+      const hint = this.text(W / 2, 88, `A/D steer  SPACE jump\nSHIFT ${ABILITIES[this.dino.ability].name}\nEat plants to grow\n\nPress any key to run`, '#c8ec8a')
         .setOrigin(0.5).setAlign('center').setDepth(10);
       this.tweens.add({ targets: hint, alpha: 0.4, duration: 500, yoyo: true, repeat: -1, delay: 1500 });
       // the world waits for you; the fallback timer covers AFK hatchlings
@@ -197,20 +234,20 @@ export class RunScene extends Phaser.Scene {
     const charging = this.dino.ability === 'charge' && time < this.abilityUntil;
     const scroll = this.speed * dt * (charging ? 1.8 : 1);
     this.ground.tilePositionY -= scroll;
-    for (const w of this.walls) w.tilePositionY -= scroll;
+    for (const w of [...this.walls, ...this.fading]) if (w.active) w.tilePositionY -= scroll;
     this.distance += scroll / 16;
     this.distText.setText(`${Math.floor(this.distance)}m`);
 
     // steering: quick to accelerate, near-instant stop; big dinos turn slower
     const left = this.keys.left.some((k) => k.isDown);
     const right = this.keys.right.some((k) => k.isDown);
-    const target = (Number(right) - Number(left)) * this.stats.steer * st.steer;
+    const target = (Number(right) - Number(left)) * this.stats.steer * st.steer * (this.inTar ? 0.35 : 1);
     if (!charging) this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * (target === 0 ? 40 : 25)));
     const halfW = 7 * this.sizeScale;
     this.player.x = Phaser.Math.Clamp(this.player.x + this.vx * dt, MIN_X - 6 + halfW, MAX_X + 6 - halfW);
 
     // jump
-    if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && !this.jumping) this.jump();
+    if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && !this.jumping && !this.inTar) this.jump();
     if (Phaser.Input.Keyboard.JustDown(this.keys.ability) && time >= this.abilityReadyAt) this.useAbility(time);
     this.drawAbilityBar(time);
     this.player.y = PLAYER_Y - this.z;
@@ -223,12 +260,24 @@ export class RunScene extends Phaser.Scene {
     const invuln = time < this.invulnUntil || abilityOn;
     this.player.setAlpha(time < this.invulnUntil && Math.floor(time / 80) % 2 === 0 ? 0.3 : 1);
 
+    // biomes + the inevitable
+    const next = BIOMES[this.biome + 1];
+    if (next && this.distance >= next.start) this.enterBiome(this.biome + 1);
+    this.drawProgress();
+    if (!this.finale && this.distance >= METEOR_AT) return this.theMeteor();
+
     // spawning
+    const biome = BIOMES[this.biome];
     const difficulty = (this.speed - START_SPEED) / (MAX_SPEED - START_SPEED); // 0..1
     this.obstacleTimer -= worldMs;
     if (this.obstacleTimer <= 0) {
-      this.spawnObstacle(difficulty);
-      this.obstacleTimer = Phaser.Math.Linear(1300, 480, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
+      this.spawnHazard(pick(biome.hazards), difficulty);
+      this.obstacleTimer = Phaser.Math.Linear(1300, 520, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
+    }
+    this.enemyTimer -= worldMs;
+    if (this.enemyTimer <= 0) {
+      this.spawnEnemy(pick(biome.enemies));
+      this.enemyTimer = Phaser.Math.Between(...biome.enemyEvery);
     }
     this.fossilTimer -= worldMs;
     if (this.fossilTimer <= 0) {
@@ -249,57 +298,352 @@ export class RunScene extends Phaser.Scene {
     // charge and tail spin plough through everything they touch
     const ploughAll = abilityOn && (this.dino.ability === 'charge' || this.dino.ability === 'spin');
     const reach = this.dino.ability === 'spin' && abilityOn ? 22 * this.sizeScale : playerR;
+    const groundSpeed = this.speed * (charging ? 1.8 : 1);
+    let inTar = false;
     for (const t of [...this.things]) {
-      if (!t.active) continue; // destroyed earlier this frame by a bowled rock
+      if (!t.active) continue; // destroyed earlier this frame
       if (t.launched) {
         this.updateLaunched(t, dt);
         continue;
       }
-      t.y += (this.speed * (charging ? 1.8 : 1) + t.extraVy) * dt;
-      t.x += t.vx * dt;
-      if (t.x < MIN_X || t.x > MAX_X) {
-        t.vx *= -1;
-        t.x = Phaser.Math.Clamp(t.x, MIN_X, MAX_X);
+      this.move(t, dt, groundSpeed);
+      if (t.timer > 0) {
+        t.timer -= worldMs;
+        if (t.timer <= 0) t.onExpire?.();
+        if (!t.active) continue;
       }
-      if (t.y > H + 20) {
+      if (t.y > H + 30 || t.y < -80 || t.x < -40 || t.x > W + 40) {
         this.remove(t);
         continue;
       }
-      const d = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y);
-      if (d > (t.value > 0 || t.kind === 'fossil' ? playerR : reach) + t.r) continue;
+      if (t.harmless) continue;
+      const food = t.value > 0 || t.kind === 'fossil' || t.kind === 'mammal';
+      if (!this.overlaps(t, food || t.terrain ? playerR : reach)) continue;
 
-      if (t.kind === 'fossil') {
-        this.collectFossil(t);
-      } else if (t.value > 0) {
-        this.eat(t);
-      } else if (grounded) {
-        if (ploughAll && this.dino.ability === 'spin') {
-          this.launch(t);
-        } else if (ploughAll || st.smash >= t.smashLevel) {
-          this.smash(t, true);
-        } else if (!invuln) {
-          this.smash(t, false);
-          this.takeHit(time, t.kind);
-          if (this.dead) return;
-        }
+      switch (t.kind) {
+        case 'fossil': this.collectFossil(t); break;
+        case 'fern': case 'fruit': this.eat(t); break;
+        case 'mammal': this.eatCritter(t); break;
+        case 'tar': if (grounded && !charging) inTar = true; break;
+        case 'lava':
+          if (grounded && !invuln) this.takeHit(time, 'lava');
+          break;
+        case 'mosquito':
+          if (abilityOn) this.smash(t, true);
+          else if (!invuln) this.bitten(t);
+          break;
+        case 'ptero': // flying: jumping doesn't help
+          if (ploughAll) this.smash(t, true);
+          else if (!invuln) this.takeHit(time, 'ptero');
+          break;
+        default:
+          if (!grounded) break;
+          if (ploughAll && this.dino.ability === 'spin') this.launch(t);
+          else if (ploughAll || st.smash >= t.smashLevel) this.smash(t, true);
+          else if (!invuln) {
+            if (t.kind !== 'rival') this.smash(t, false);
+            this.takeHit(time, t.kind);
+          }
+      }
+      if (this.dead) return;
+    }
+    if (inTar && !this.inTar) this.floater(this.player.x, this.player.y - 20, 'glorp', '#8a7a9a');
+    this.inTar = inTar;
+  }
+
+  // ---------------------------------------------------------------- movement
+  private move(t: Thing, dt: number, g: number): void {
+    switch (t.kind) {
+      case 'mosquito': {
+        const dx = this.player.x - t.x, dy = this.player.y - t.y, d = Math.max(1, Math.hypot(dx, dy));
+        t.x += (dx / d) * 48 * dt;
+        t.y += (g * 0.3 + (dy / d) * 48) * dt;
+        t.setFlipX(dx < 0);
+        return;
+      }
+      case 'ptero':
+        t.y += 290 * dt;
+        return;
+      case 'mammal':
+        return this.moveMammal(t, dt, g);
+      case 'warn':
+        if (t.scrolls) t.y += g * dt;
+        return;
+    }
+    if (t.scrolls) t.y += (g + t.extraVy) * dt;
+    t.x += t.vx * dt;
+    if (t.bounce && (t.x < MIN_X || t.x > MAX_X)) {
+      t.vx *= -1;
+      t.x = Phaser.Math.Clamp(t.x, MIN_X, MAX_X);
+    }
+  }
+
+  /** Smug mammals steal the nearest plant ahead of you, then run for the wall. */
+  private moveMammal(t: Thing, dt: number, g: number): void {
+    t.y += g * dt;
+    if (!t.fleeing && !t.target?.active) {
+      t.target = this.things
+        .filter((o) => (o.kind === 'fern' || o.kind === 'fruit') && o.y > 0 && o.y < this.player.y - 30)
+        .sort((a, b) => Math.hypot(a.x - t.x, a.y - t.y) - Math.hypot(b.x - t.x, b.y - t.y))[0];
+      if (!t.target) this.flee(t);
+    }
+    if (!t.fleeing && t.target) {
+      const dx = t.target.x - t.x, dy = t.target.y - t.y, d = Math.max(1, Math.hypot(dx, dy));
+      t.x += (dx / d) * 80 * dt;
+      t.y += (dy / d) * 80 * dt;
+      t.setFlipX(dx < 0);
+      if (d < 5) {
+        this.remove(t.target);
+        this.floater(t.x, t.y - 8, 'mine.', '#c8b890');
+        this.flee(t);
+      }
+      return;
+    }
+    t.x += t.vx * dt;
+  }
+
+  private flee(t: Thing): void {
+    t.fleeing = true;
+    t.target = undefined;
+    t.vx = (t.x < W / 2 ? -1 : 1) * 110;
+    t.setFlipX(t.vx < 0);
+  }
+
+  private overlaps(t: Thing, r: number): boolean {
+    if (t.rect) {
+      const cx = Phaser.Math.Clamp(this.player.x, t.x + t.rect.x0, t.x + t.rect.x1);
+      const cy = Phaser.Math.Clamp(this.player.y, t.y - t.rect.h, t.y + t.rect.h);
+      return Math.hypot(this.player.x - cx, this.player.y - cy) < r;
+    }
+    return Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y) < r + t.r;
+  }
+
+  // ---------------------------------------------------------------- biomes
+  private enterBiome(i: number): void {
+    this.biome = i;
+    const b = BIOMES[i];
+    const ground = this.add.tileSprite(0, 0, W, H, b.ground).setOrigin(0).setAlpha(0).setDepth(0.5);
+    ground.tilePositionY = this.ground.tilePositionY;
+    const walls = [
+      this.add.tileSprite(0, 0, WALL, H, b.wall).setOrigin(0),
+      this.add.tileSprite(W - WALL, 0, WALL, H, b.wall).setOrigin(0).setFlipX(true),
+    ].map((w) => w.setTint(b.wallTint).setAlpha(0).setDepth(5.5));
+    const old = [this.ground, ...this.walls];
+    this.fading = old;
+    this.tweens.add({
+      targets: [ground, ...walls], alpha: 1, duration: 1500,
+      onComplete: () => {
+        old.forEach((o) => o.destroy());
+        this.fading = [];
+        ground.setDepth(0);
+        walls.forEach((w) => w.setDepth(5));
+      },
+    });
+    this.ground = ground;
+    this.walls = walls;
+    this.popup(`${b.name}\n${b.quip}`, '#ffe08a', 46, 2400);
+  }
+
+  /** Top-centre strip: how far until the meteor, coloured by biome. */
+  private drawProgress(): void {
+    const x0 = 110, w = 100, y = 4;
+    const g = this.progress.clear().fillStyle(0x1b1424).fillRect(x0 - 1, y - 1, w + 2, 5);
+    const colors = [0x4f9a45, 0x4c6a40, 0xc0482a, 0xffb050];
+    BIOMES.forEach((b, i) => {
+      const a = b.start / METEOR_AT, e = (BIOMES[i + 1]?.start ?? METEOR_AT) / METEOR_AT;
+      g.fillStyle(colors[i], 0.5).fillRect(x0 + a * w, y, (e - a) * w, 3);
+    });
+    const p = Math.min(1, this.distance / METEOR_AT);
+    g.fillStyle(colors[this.biome]).fillRect(x0, y, p * w, 3);
+    g.fillStyle(0xf4f1de).fillRect(x0 + p * w - 1, y - 2, 2, 7);
+    g.fillStyle(0xff8a70).fillRect(x0 + w - 1, y - 1, 3, 5); // the meteor
+  }
+
+  private theMeteor(): void {
+    this.finale = true;
+    this.started = false; // freeze the world
+    const fb = this.add.image(W + 40, -60, 'fireball').setScale(8).setDepth(15);
+    this.cameras.main.shake(1400, 0.01);
+    this.popup("IT'S HERE.", '#ff8a70', 60, 900);
+    this.tweens.add({
+      targets: fb, x: this.player.x, y: this.player.y, scale: 16, duration: 1300, ease: 'Quad.In',
+      onComplete: () => {
+        this.cameras.main.flash(900, 255, 250, 230);
+        fb.destroy();
+        this.die('meteor');
+      },
+    });
+  }
+
+  // ---------------------------------------------------------------- spawning
+  private spawnHazard(kind: HazardKind, difficulty: number): void {
+    switch (kind) {
+      case 'boulder': {
+        const t = this.spawn('boulder', 'boulder');
+        t.play('boulder-roll');
+        Object.assign(t, { vx: Phaser.Math.Between(-25, 25), extraVy: Phaser.Math.Between(10, 50) * (1 + difficulty * 0.5), r: 6, smashLevel: 2, bounce: true });
+        return;
+      }
+      case 'rock': {
+        const t = this.spawn('rock', 'rock');
+        Object.assign(t, { r: 3.5, smashLevel: 1 });
+        return;
+      }
+      case 'log': {
+        const left = Math.random() < 0.5;
+        const t = this.spawn('log', 'log');
+        t.x = left ? WALL : W - WALL;
+        t.setOrigin(left ? 0 : 1, 0.5).setFlipX(!left).setScale(0.15, 1);
+        t.smashLevel = 2;
+        t.rect = { x0: 0, x1: 0, h: 3 };
+        const sync = () => {
+          const len = 104 * t.scaleX;
+          t.rect = left ? { x0: 0, x1: len, h: 3 } : { x0: -len, x1: 0, h: 3 };
+        };
+        this.tweens.add({ targets: t, scaleX: 1, duration: 450, ease: 'Bounce.Out', onUpdate: sync, onComplete: sync });
+        return;
+      }
+      case 'tar': {
+        const t = this.spawn('tar', 'tar');
+        t.play('tar-anim');
+        Object.assign(t, { terrain: true, rect: { x0: -13, x1: 13, h: 4 } });
+        t.setDepth(0.8);
+        return;
+      }
+      case 'lava': {
+        const left = Math.random() < 0.5;
+        const len = Phaser.Math.Between(70, 130);
+        const t = this.spawn('lava', 'lava');
+        t.x = left ? WALL : W - WALL;
+        t.setOrigin(left ? 0 : 1, 0.5).setDepth(0.8);
+        Object.assign(t, { terrain: true, harmless: true });
+        const crop = (w: number) => {
+          t.setCrop(left ? 0 : 140 - w, 0, w, 10);
+          t.rect = left ? { x0: 0, x1: w, h: 3 } : { x0: -w, x1: 0, h: 3 };
+        };
+        // telegraph: a dim glow where it will flow, then it pours out of the wall
+        crop(len);
+        t.setAlpha(0.3);
+        t.timer = 900;
+        t.onExpire = () => {
+          t.setAlpha(1);
+          t.harmless = false;
+          const flow = { w: 0 };
+          this.tweens.add({ targets: flow, w: len, duration: 600, onUpdate: () => t.active && crop(flow.w) });
+        };
+        return;
+      }
+      case 'meteorite': {
+        const x = Phaser.Math.Clamp(this.player.x + Phaser.Math.Between(-50, 50), MIN_X, MAX_X);
+        const t = this.spawn('meteorite', 'shadow');
+        t.setPosition(x, Phaser.Math.Between(40, 90)).setAlpha(0.45).setScale(0.3).setDepth(0.9);
+        t.harmless = true;
+        t.timer = 1300;
+        this.tweens.add({ targets: t, scale: 2.2, duration: 1300 });
+        const fb = this.add.image(-99, -99, 'fireball').setDepth(14);
+        const p = { v: 0 };
+        this.tweens.add({
+          targets: p, v: 1, delay: 850, duration: 450, ease: 'Quad.In',
+          onUpdate: () => t.active && fb.setPosition(t.x + 60 * (1 - p.v), t.y - 130 * (1 - p.v)),
+        });
+        t.onExpire = () => {
+          fb.destroy();
+          this.impact(t.x, t.y);
+          this.remove(t);
+        };
+        return;
       }
     }
   }
 
-  // ---------------------------------------------------------------- spawning
-  private spawnObstacle(difficulty: number): void {
-    const rolling = Math.random() < 0.45 + difficulty * 0.3;
-    const t = this.spawn(rolling ? 'boulder' : 'rock', rolling ? 'boulder' : 'rock');
-    if (rolling) {
-      t.play('boulder-roll');
-      t.vx = Phaser.Math.Between(-25, 25);
-      t.extraVy = Phaser.Math.Between(10, 50);
-      t.r = 6;
-      t.smashLevel = 2;
-    } else {
-      t.r = 3.5;
-      t.smashLevel = 1;
+  private impact(x: number, y: number): void {
+    this.fx.ember.explode(18, x, y);
+    this.cameras.main.shake(180, 0.012);
+    for (const o of [...this.things])
+      if (!untouchable(o) && Phaser.Math.Distance.Between(o.x, o.y, x, y) < 18) this.smash(o, true);
+    const now = this.game.loop.time; // same clock update() uses for invuln
+    const invuln = now < this.invulnUntil || now < this.abilityUntil;
+    if (!invuln && Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y) < 16 + this.dino.radius * this.sizeScale)
+      this.takeHit(now, 'meteorite');
+  }
+
+  private warn(x: number, y: number, scrolls: boolean, ms: number, then: (w: Thing) => void): void {
+    const w = this.spawn('warn', 'fireball');
+    w.setVisible(false);
+    Object.assign(w, { harmless: true, scrolls, timer: ms });
+    w.setPosition(x, y);
+    const mark = this.text(x, y, '!', '#ff4040').setOrigin(0.5).setFontSize(16).setDepth(12);
+    this.tweens.add({ targets: mark, alpha: 0.2, duration: 120, yoyo: true, repeat: -1 });
+    const follow = () => w.active && mark.setPosition(w.x, w.y);
+    this.events.on(Phaser.Scenes.Events.UPDATE, follow);
+    w.onExpire = () => {
+      this.events.off(Phaser.Scenes.Events.UPDATE, follow);
+      mark.destroy();
+      then(w);
+      this.remove(w);
+    };
+  }
+
+  private spawnEnemy(kind: EnemyKind): void {
+    switch (kind) {
+      case 'mammal': {
+        const left = Math.random() < 0.5;
+        const t = this.spawn('mammal', 'mammal');
+        t.play('mammal-anim');
+        t.setPosition(left ? WALL : W - WALL, Phaser.Math.Between(10, 60));
+        t.r = 5;
+        t.value = 3; // crunchy
+        return;
+      }
+      case 'mosquito': {
+        const cx = Phaser.Math.Between(MIN_X + 20, MAX_X - 20);
+        for (let i = 0; i < 3; i++) {
+          const t = this.spawn('mosquito', 'mosquito');
+          t.play('mosquito-anim');
+          t.setPosition(cx + Phaser.Math.Between(-14, 14), -10 - i * 8).setDepth(6);
+          Object.assign(t, { r: 3, scrolls: false });
+        }
+        return;
+      }
+      case 'ptero': {
+        const x = this.player.x;
+        this.warn(x, 14, false, 900, () => {
+          const t = this.spawn('ptero', 'ptero');
+          t.play('ptero-anim');
+          t.setPosition(x, -14).setDepth(7);
+          Object.assign(t, { r: 7, scrolls: false });
+        });
+        return;
+      }
+      case 'rival': {
+        const left = Math.random() < 0.5;
+        const y = Phaser.Math.Between(30, 80);
+        this.warn(left ? MIN_X : MAX_X, y, true, 1000, (w) => {
+          const others = DINO_ORDER.filter((d) => d !== this.dino.id);
+          const t = this.spawn('rival', Phaser.Utils.Array.GetRandom(others));
+          t.play(`${t.texture.key}-run`);
+          t.setPosition(left ? WALL - 10 : W - WALL + 10, w.y).setAngle(left ? 90 : -90).setTint(0xff8080);
+          Object.assign(t, { vx: left ? 210 : -210, r: 7, smashLevel: 2 });
+        });
+        return;
+      }
     }
+  }
+
+  private eatCritter(t: Thing): void {
+    this.floater(t.x, t.y - 8, 'CRUNCH', '#ffe08a');
+    this.eat(t);
+  }
+
+  /** Mosquitoes don't hurt; they drink your growth. */
+  private bitten(t: Thing): void {
+    this.floater(t.x, t.y - 8, 'bzzt -3', '#e04050');
+    this.remove(t);
+    this.food = Math.max(0, this.food - 3);
+    const prevStage = this.stage;
+    while (this.stage > 0 && this.food < this.need(this.stage)) this.stage--;
+    if (this.stage !== prevStage) this.shrinkTo();
+    this.refreshHud();
   }
 
   private spawnFood(): void {
@@ -314,7 +658,11 @@ export class RunScene extends Phaser.Scene {
 
   private spawn(kind: Kind, texture: string): Thing {
     const t = this.add.sprite(Phaser.Math.Between(MIN_X, MAX_X), -12, texture) as Thing;
-    Object.assign(t, { kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0 });
+    Object.assign(t, {
+      kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0,
+      terrain: false, harmless: false, bounce: false, scrolls: true, rect: undefined, timer: 0,
+      onExpire: undefined, target: undefined, fleeing: false,
+    });
     t.setDepth(2);
     this.things.push(t);
     return t;
@@ -350,9 +698,12 @@ export class RunScene extends Phaser.Scene {
           onComplete: () => this.ring.clear(),
         });
         for (const t of [...this.things]) {
-          if (t.value > 0 || t.kind === 'fossil') continue;
           const dx = t.x - x, dy = t.y - (y - 10);
-          if (dy < 0 && Math.hypot(dx, dy) < range && Math.abs(Math.atan2(dx, -dy)) < half) this.smash(t, true);
+          if (!(dy < 0 && Math.hypot(dx, dy) < range && Math.abs(Math.atan2(dx, -dy)) < half)) continue;
+          if (t.kind === 'mammal') {
+            this.flee(t); // scared off, and too scared to be eaten
+            t.harmless = true;
+          } else if (!untouchable(t)) this.smash(t, true);
         }
         break;
       }
@@ -406,7 +757,7 @@ export class RunScene extends Phaser.Scene {
     }
     if (t.y < -24) return this.remove(t);
     for (const o of [...this.things]) {
-      if (o === t || o.launched || o.value > 0 || o.kind === 'fossil') continue;
+      if (o === t || o.launched || untouchable(o)) continue;
       if (Phaser.Math.Distance.Between(t.x, t.y, o.x, o.y) > t.r + o.r) continue;
       t.combo++;
       this.smash(o, true);
@@ -506,7 +857,10 @@ export class RunScene extends Phaser.Scene {
       this.stage--;
       shrunk = true;
     }
-    if (!shrunk) return;
+    if (shrunk) this.shrinkTo();
+  }
+
+  private shrinkTo(): void {
     const st = STAGES[this.stage];
     this.hp = Math.min(this.hp, this.maxHp());
     this.tweens.add({ targets: this, sizeScale: st.scale, duration: 300, ease: 'Quad.Out' });
@@ -543,7 +897,7 @@ export class RunScene extends Phaser.Scene {
     this.cameras.main.shake(300, 0.03);
 
     // pay out + save before anything can go wrong
-    const reward = runRewards(this.fossils, this.distance, this.peakStage);
+    const reward = runRewards(this.fossils, this.distance, this.peakStage, cause === 'meteor' ? METEOR_BONUS : 0);
     const dist = Math.floor(this.distance);
     const newBest = dist > this.save.best;
     this.save.fossils += reward.total;
@@ -555,11 +909,11 @@ export class RunScene extends Phaser.Scene {
     this.add.rectangle(0, 0, W, H, 0x12101a, 0.8).setOrigin(0).setDepth(20);
     const lines = [
       this.text(W / 2, 22, 'EXTINCT.', '#e04050').setFontSize(16),
-      this.text(W / 2, 42, `Cause of death: ${cause}.`),
+      this.text(W / 2, 42, `Cause of death: ${CAUSE_NAMES[cause] ?? cause}.`),
       this.text(W / 2, 62, quip, '#a7d66b').setAlign('center'),
       this.text(W / 2, 88, `${dist}m${newBest ? '  NEW BEST!' : ''}   Peak: ${STAGES[this.peakStage].name}`, newBest ? '#ffe08a' : '#f4f1de'),
-      this.text(W / 2, 106, `Fossils: ${reward.found} found +${reward.dist} dist +${reward.size} size`, '#efe2c4'),
-      this.text(W / 2, 120, `= ${reward.total}  (bank: ${this.save.fossils})`, '#ffe08a'),
+      this.text(W / 2, 106, `Fossils: ${reward.found} found  +${reward.dist} distance  +${reward.size} size`, '#efe2c4'),
+      this.text(W / 2, 120, `${reward.bonus ? `+${reward.bonus} meteor   ` : ''}= ${reward.total}  (bank: ${this.save.fossils})`, '#ffe08a'),
       this.text(W / 2, 150, 'SPACE: Nest    R: run again', '#8a7a6b'),
     ];
     lines.forEach((t, i) => {

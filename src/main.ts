@@ -8,7 +8,7 @@ import { SelectScene } from './scenes/SelectScene';
 
 // Wait for the pixel font, otherwise Phaser bakes the first texts in a fallback font.
 document.fonts.load('8px "Press Start 2P"').finally(() => {
-  new Phaser.Game({
+  const game = new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
     width: 640, // 2x the 320x180 art resolution; scenes zoom the camera 2x
@@ -18,4 +18,6 @@ document.fonts.load('8px "Press Start 2P"').finally(() => {
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
     scene: [BootScene, NestScene, SelectScene, RunScene, PauseScene],
   });
+  // handy for debugging from the console: __game.scene.getScene('Run')
+  (window as unknown as { __game: Phaser.Game }).__game = game;
 });
