@@ -9,7 +9,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     generateSprites(this);
-    // brand-new players pick a free starter first
-    this.scene.start(loadSave().unlocked.length === 0 ? 'Select' : 'Nest');
+    // first launch gets the full cold open; after that, straight to the title
+    this.scene.start(loadSave().seenIntro ? 'Title' : 'Intro');
   }
 }

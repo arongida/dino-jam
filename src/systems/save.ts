@@ -5,10 +5,11 @@ export interface SaveData {
   runs: number;
   unlocked: string[];
   lastDino: string;
+  seenIntro: boolean;
 }
 
 const KEY = 'extinctish-save-v1';
-const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0, unlocked: [], lastDino: 'trex' });
+const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0, unlocked: [], lastDino: 'trex', seenIntro: false });
 
 export function loadSave(): SaveData {
   try {

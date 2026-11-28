@@ -113,6 +113,23 @@ export function generateBiomeSprites(scene: Phaser.Scene): void {
     set(0, 0, '#ffe08a'); set(1, 0, '#ff8a3a'); set(0, 1, '#ff8a3a'); set(1, 1, '#c0482a');
   });
 
+  // ---------- intro: a star pixel and a small Earth ----------
+  procTexture(scene, 'star', 1, 1, 1, (set) => set(0, 0, '#ffffff'));
+  procTexture(scene, 'planet', 48, 48, 1, (set) => {
+    const rnd = seededRandom(77);
+    const blobs = Array.from({ length: 7 }, () => [rnd() * 48, rnd() * 48, 5 + rnd() * 8]);
+    for (let y = 0; y < 48; y++)
+      for (let x = 0; x < 48; x++) {
+        const d = Math.hypot(x - 23.5, y - 23.5);
+        if (d > 23.5) continue;
+        const land = blobs.some(([bx, by, r]) => Math.hypot(x - bx, y - by) < r);
+        let c = land ? (x + y < 40 ? '#7cc04f' : '#4f9a45') : x + y < 36 ? '#4a7ac0' : '#2e5a9a';
+        if (x + y > 62) c = land ? '#2f6b3a' : '#1e3a6a'; // night side
+        if (d > 22.5) c = '#1b1424';
+        set(x, y, c);
+      }
+  });
+
   // ---------- enemies ----------
   gridTexture(scene, 'mammal', [withOutline(MAMMAL_A), withOutline(MAMMAL_B)], MAMMAL_PAL);
   gridTexture(scene, 'mosquito', [withOutline(MOSQ_A), withOutline(MOSQ_B)], MOSQ_PAL);
