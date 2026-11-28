@@ -8,6 +8,6 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     generateSprites(this);
-    this.scene.start('Run', { dino: 'trex' });
+    this.scene.start('Nest');
   }
 }

@@ -37,6 +37,14 @@ const FRUIT = [
   '...g...',
 ];
 
+// ---------- Fossil bone (currency) ----------
+const BONE_PAL: Palette = { k: OUTLINE, w: '#efe2c4', d: '#bfae8a' };
+const BONE = [
+  '.wd....wd.',
+  'wwwwwwwwwd',
+  '.wd....wd.',
+];
+
 // ---------- Egg (3 frames: intact, cracked, about to pop) ----------
 const EGG_PAL: Palette = { k: OUTLINE, e: '#efe6c8', E: '#fffaf0', s: '#9bbf6a', c: OUTLINE };
 const EGG = [
@@ -92,6 +100,7 @@ export function generateSprites(scene: Phaser.Scene): void {
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
   gridTexture(scene, 'fern', [withOutline(fernRows())], FOOD_PAL);
   gridTexture(scene, 'fruit', [withOutline(FRUIT)], FOOD_PAL);
+  gridTexture(scene, 'fossil', [withOutline(BONE)], BONE_PAL);
   gridTexture(scene, 'egg', [EGG, EGG_1, EGG_2].map((r) => withOutline(r)), EGG_PAL);
 
   scene.anims.create({

@@ -1,7 +1,9 @@
 import Phaser from 'phaser';
 import {
-  DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS, HIT_FOOD_LOSS, HIT_FOOD_MIN,
+  DINOS, DinoDef, FONT, DEATH_QUIPS, HATCH_QUIPS, SHRINK_QUIPS, STAGES, FOODS,
 } from '../data/content';
+import { loadSave, writeSave, SaveData } from '../systems/save';
+import { runStats, runRewards, RunStats } from '../systems/stats';
 
 // World is 320x180 art pixels; the camera is zoomed 2x (see main.ts) so
 // half-step sprite scales still land on whole screen pixels.
@@ -19,7 +21,7 @@ const JUMP_HEIGHT = 14;
 const JUMP_MS = 560;
 const INVULN_MS = 1200;
 
-type Kind = 'boulder' | 'rock' | 'fern' | 'fruit';
+type Kind = 'boulder' | 'rock' | 'fern' | 'fruit' | 'fossil';
 
 interface Thing extends Phaser.GameObjects.Sprite {
   kind: Kind;
@@ -33,6 +35,11 @@ interface Thing extends Phaser.GameObjects.Sprite {
 
 export class RunScene extends Phaser.Scene {
   private dino!: DinoDef;
+  private save!: SaveData;
+  private stats!: RunStats;
+  private fossils = 0; // picked up this run
+  private fossilTimer = 0;
+  private fossilText!: Phaser.GameObjects.Text;
   private player!: Phaser.GameObjects.Sprite;
   private shadow!: Phaser.GameObjects.Image;
   private ground!: Phaser.GameObjects.TileSprite;
@@ -74,11 +81,16 @@ export class RunScene extends Phaser.Scene {
 
   init(data: { dino?: string }): void {
     this.dino = DINOS[data.dino ?? 'trex'];
+    this.save = loadSave();
+    this.stats = runStats(this.dino, this.save);
     Object.assign(this, {
       speed: START_SPEED, vx: 0, z: 0, jumping: false, stage: 0, peakStage: 0, food: 0, sizeScale: 1,
-      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1,
+      invulnUntil: 0, distance: 0, obstacleTimer: 1500, foodTimer: 600, started: false, dead: false, slowmo: 1, fossils: 0, fossilTimer: 5000,
     });
-    this.hp = this.dino.maxHp;
+    this.stage = this.peakStage = this.stats.startStage;
+    this.food = STAGES[this.stage].food;
+    this.sizeScale = STAGES[this.stage].scale;
+    this.hp = this.maxHp();
     this.things = [];
     this.hearts = [];
     this.walls = [];
@@ -106,6 +118,8 @@ export class RunScene extends Phaser.Scene {
     this.distText = this.text(W - 6, 6, '0m').setOrigin(1, 0).setDepth(10);
     this.growBar = this.add.graphics().setDepth(10);
     this.stageText = this.text(6, 22, STAGES[0].name, '#a7d66b').setDepth(10);
+    this.add.image(W - 6, 20, 'fossil').setOrigin(1, 0.5).setDepth(10);
+    this.fossilText = this.text(W - 20, 16, '0').setOrigin(1, 0).setDepth(10);
     this.refreshHud();
 
     const kb = this.input.keyboard!;
@@ -177,7 +191,7 @@ export class RunScene extends Phaser.Scene {
     // steering: quick to accelerate, near-instant stop; big dinos turn slower
     const left = this.keys.left.some((k) => k.isDown);
     const right = this.keys.right.some((k) => k.isDown);
-    const target = (Number(right) - Number(left)) * this.dino.steerSpeed * st.steer;
+    const target = (Number(right) - Number(left)) * this.stats.steer * st.steer;
     this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * (target === 0 ? 40 : 25)));
     const halfW = 7 * this.sizeScale;
     this.player.x = Phaser.Math.Clamp(this.player.x + this.vx * dt, MIN_X - 6 + halfW, MAX_X + 6 - halfW);
@@ -199,6 +213,13 @@ export class RunScene extends Phaser.Scene {
     if (this.obstacleTimer <= 0) {
       this.spawnObstacle(difficulty);
       this.obstacleTimer = Phaser.Math.Linear(1300, 480, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
+    }
+    this.fossilTimer -= worldMs;
+    if (this.fossilTimer <= 0) {
+      const f = this.spawn('fossil', 'fossil');
+      f.r = 5;
+      f.setDepth(1);
+      this.fossilTimer = Phaser.Math.FloatBetween(3500, 7000);
     }
     this.foodTimer -= worldMs;
     if (this.foodTimer <= 0) {
@@ -223,7 +244,9 @@ export class RunScene extends Phaser.Scene {
       const d = Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y);
       if (d > playerR + t.r) continue;
 
-      if (t.value > 0) {
+      if (t.kind === 'fossil') {
+        this.collectFossil(t);
+      } else if (t.value > 0) {
         this.eat(t);
       } else if (grounded) {
         if (st.smash >= t.smashLevel) {
@@ -292,9 +315,17 @@ export class RunScene extends Phaser.Scene {
     });
   }
 
+  private collectFossil(t: Thing): void {
+    this.fx.shell.explode(6, t.x, t.y);
+    this.fossils++;
+    this.fossilText.setText(`${this.fossils}`);
+    this.tweens.add({ targets: this.fossilText, scale: 1.4, duration: 80, yoyo: true });
+    this.remove(t);
+  }
+
   private eat(t: Thing): void {
     this.fx.leaf.explode(6, t.x, t.y);
-    this.food += t.value * this.dino.growthRate;
+    this.food += t.value * this.stats.growthRate;
     if (t.heal) {
       this.hp = Math.min(this.maxHp(), this.hp + t.heal);
       this.player.setTintFill(0xff9aa8);
@@ -336,7 +367,7 @@ export class RunScene extends Phaser.Scene {
 
   /** Getting hit knocks food out of you; drop below your stage and you shrink. */
   private loseGrowth(): void {
-    const loss = Math.max(HIT_FOOD_MIN, Math.round(this.food * HIT_FOOD_LOSS));
+    const loss = Math.max(this.stats.hitMin, Math.round(this.food * this.stats.hitLoss));
     this.food = Math.max(0, this.food - loss);
     let shrunk = false;
     while (this.stage > 0 && this.food < STAGES[this.stage].food) {
@@ -365,7 +396,7 @@ export class RunScene extends Phaser.Scene {
   }
 
   private maxHp(): number {
-    return this.dino.maxHp + STAGES[this.stage].hpBonus;
+    return this.stats.maxHp + STAGES[this.stage].hpBonus;
   }
 
   private die(cause: string): void {
@@ -374,22 +405,34 @@ export class RunScene extends Phaser.Scene {
     this.player.setAlpha(1).setTint(0x888888);
     this.cameras.main.shake(300, 0.03);
 
+    // pay out + save before anything can go wrong
+    const reward = runRewards(this.fossils, this.distance, this.peakStage);
+    const dist = Math.floor(this.distance);
+    const newBest = dist > this.save.best;
+    this.save.fossils += reward.total;
+    this.save.best = Math.max(this.save.best, dist);
+    this.save.runs++;
+    writeSave(this.save);
+
     const quip = Phaser.Utils.Array.GetRandom(DEATH_QUIPS[cause] ?? ['You died. Shocking.']);
-    this.add.rectangle(0, 0, W, H, 0x12101a, 0.78).setOrigin(0).setDepth(20);
+    this.add.rectangle(0, 0, W, H, 0x12101a, 0.8).setOrigin(0).setDepth(20);
     const lines = [
-      this.text(W / 2, 30, 'EXTINCT.', '#e04050').setFontSize(16),
-      this.text(W / 2, 54, `Cause of death: ${cause}.`),
-      this.text(W / 2, 78, quip, '#a7d66b').setAlign('center'),
-      this.text(W / 2, 108, `Distance: ${Math.floor(this.distance)}m`),
-      this.text(W / 2, 122, `Peak form: ${STAGES[this.peakStage].name}`),
-      this.text(W / 2, 152, 'SPACE to evolve harder', '#8a7a6b'),
+      this.text(W / 2, 22, 'EXTINCT.', '#e04050').setFontSize(16),
+      this.text(W / 2, 42, `Cause of death: ${cause}.`),
+      this.text(W / 2, 62, quip, '#a7d66b').setAlign('center'),
+      this.text(W / 2, 88, `${dist}m${newBest ? '  NEW BEST!' : ''}   Peak: ${STAGES[this.peakStage].name}`, newBest ? '#ffe08a' : '#f4f1de'),
+      this.text(W / 2, 106, `Fossils: ${reward.found} found +${reward.dist} dist +${reward.size} size`, '#efe2c4'),
+      this.text(W / 2, 120, `= ${reward.total}  (bank: ${this.save.fossils})`, '#ffe08a'),
+      this.text(W / 2, 150, 'SPACE: Nest    R: run again', '#8a7a6b'),
     ];
     lines.forEach((t, i) => {
       t.setOrigin(0.5).setDepth(21).setAlpha(0);
-      this.tweens.add({ targets: t, alpha: 1, delay: 300 + i * 220, duration: 300 });
+      this.tweens.add({ targets: t, alpha: 1, delay: 300 + i * 200, duration: 300 });
     });
     this.time.delayedCall(1200, () => {
-      this.input.keyboard!.once('keydown-SPACE', () => this.scene.restart({ dino: this.dino.id }));
+      const kb = this.input.keyboard!;
+      kb.once('keydown-SPACE', () => this.scene.start('Nest'));
+      kb.once('keydown-R', () => this.scene.restart({ dino: this.dino.id }));
     });
   }
 

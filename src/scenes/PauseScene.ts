@@ -12,6 +12,7 @@ export class PauseScene extends Phaser.Scene {
   private readonly options = [
     { label: 'RESUME', action: () => this.resume() },
     { label: 'RESTART RUN', action: () => this.restart() },
+    { label: 'BACK TO NEST', action: () => this.toNest() },
   ];
 
   constructor() {
@@ -30,8 +31,9 @@ export class PauseScene extends Phaser.Scene {
     this.text(W / 2, 46, 'PAUSED', '#ffe08a').setFontSize(16);
     this.text(W / 2, 72, Phaser.Utils.Array.GetRandom(PAUSE_QUIPS), '#a7d66b');
 
-    this.options.forEach((o, i) => this.items.push(this.text(W / 2, 108 + i * 16, o.label)));
-    this.text(W / 2, 156, 'UP/DOWN  ENTER   P to resume', '#8a7a6b');
+    this.options.forEach((o, i) => this.items.push(this.text(W / 2, 100 + i * 14, o.label)));
+    this.text(W / 2, 162, 'UP/DOWN  ENTER   P to resume', '#8a7a6b');
+    this.text(W / 2, 150, "(quitting forfeits this run's fossils)", '#5e5148');
     this.highlight();
 
     const kb = this.input.keyboard!;
@@ -65,6 +67,12 @@ export class PauseScene extends Phaser.Scene {
   private restart(): void {
     this.scene.stop();
     this.scene.get('Run').scene.restart({ dino: this.dino });
+  }
+
+  /** Quitting forfeits the run's fossils. Quitters don't fossilize. */
+  private toNest(): void {
+    this.scene.stop('Run');
+    this.scene.start('Nest');
   }
 
   private text(x: number, y: number, s: string, color = '#f4f1de'): Phaser.GameObjects.Text {
