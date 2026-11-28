@@ -501,16 +501,35 @@ export class RunScene extends Phaser.Scene {
       }
       case 'log': {
         const left = Math.random() < 0.5;
-        const t = this.spawn('log', 'log');
-        t.x = left ? WALL : W - WALL;
-        t.setOrigin(left ? 0 : 1, 0.5).setFlipX(!left).setScale(0.15, 1);
-        t.smashLevel = 2;
-        t.rect = { x0: 0, x1: 0, h: 3 };
-        const sync = () => {
-          const len = 104 * t.scaleX;
-          t.rect = left ? { x0: 0, x1: len, h: 3 } : { x0: -len, x1: 0, h: 3 };
+        // a standing tree (canopy from above) creaks at the wall, then falls across the path
+        const t = this.spawn('log', 'treetop');
+        t.x = left ? WALL + 8 : W - WALL - 8;
+        Object.assign(t, { smashLevel: 2, harmless: true });
+        t.setDepth(6); // canopy overhangs the jungle wall until it falls
+        const sway = this.tweens.add({ targets: t, x: t.x + (left ? 2 : -2), duration: 90, yoyo: true, repeat: -1 });
+        // fall once it is well on screen, whatever the speed
+        t.timer = Math.max(500, ((55 - t.y) / this.speed) * 1000);
+        audio.sfx('creak');
+        t.onExpire = () => {
+          sway.stop();
+          t.setTexture('log').setPosition(left ? WALL : W - WALL, t.y).setDepth(2);
+          t.setOrigin(left ? 0 : 1, 0.5).setFlipX(!left).setScale(0.1, 1);
+          const sync = () => {
+            const len = 104 * t.scaleX;
+            t.rect = left ? { x0: 0, x1: len, h: 3 } : { x0: -len, x1: 0, h: 3 };
+          };
+          sync();
+          this.tweens.add({
+            targets: t, scaleX: 1, duration: 380, ease: 'Quad.In', onUpdate: sync,
+            onComplete: () => {
+              sync();
+              t.harmless = false;
+              audio.sfx('thud');
+              this.cameras.main.shake(90, 0.003);
+              this.fx.leaf.explode(12, left ? WALL + 100 : W - WALL - 100, t.y);
+            },
+          });
         };
-        this.tweens.add({ targets: t, scaleX: 1, duration: 450, ease: 'Bounce.Out', onUpdate: sync, onComplete: sync });
         return;
       }
       case 'tar': {
@@ -531,15 +550,20 @@ export class RunScene extends Phaser.Scene {
           t.setCrop(left ? 0 : 140 - w, 0, w, 10);
           t.rect = left ? { x0: 0, x1: w, h: 3 } : { x0: -w, x1: 0, h: 3 };
         };
-        // telegraph: a dim glow where it will flow, then it pours out of the wall
-        crop(len);
-        t.setAlpha(0.3);
-        t.timer = 900;
+        // starts pouring out of the wall as soon as it is on screen
+        crop(0);
+        t.timer = Math.max(150, ((20 - t.y) / this.speed) * 1000);
         t.onExpire = () => {
-          t.setAlpha(1);
           t.harmless = false;
+          audio.sfx('sizzle');
           const flow = { w: 0 };
-          this.tweens.add({ targets: flow, w: len, duration: 600, onUpdate: () => t.active && crop(flow.w) });
+          this.tweens.add({ targets: flow, w: len, duration: 700, ease: 'Sine.Out', onUpdate: () => t.active && crop(flow.w) });
+          // molten glow pulse while it sits there
+          const glow = { v: 0 };
+          this.tweens.add({
+            targets: glow, v: 1, duration: 450, yoyo: true, repeat: -1,
+            onUpdate: () => t.active && t.setTint(Phaser.Display.Color.GetColor(255, 255 - glow.v * 70, 255 - glow.v * 150)),
+          });
         };
         return;
       }

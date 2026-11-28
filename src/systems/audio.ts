@@ -202,6 +202,11 @@ class Audio {
         return this.tone(70, 2, 'sine', 0.5, 20);
       case 'whoosh': return this.noise(1.2, 0.2, 'bandpass', 400, 3000);
       case 'rumble': return this.noise(2.5, 0.35, 'lowpass', 300, 60);
+      case 'creak': return this.tone(140, 0.5, 'sawtooth', 0.06, 95);
+      case 'thud':
+        this.noise(0.25, 0.35, 'lowpass', 600, 80);
+        return this.tone(70, 0.3, 'sine', 0.4, 35);
+      case 'sizzle': return this.noise(0.6, 0.12, 'highpass', 4000, 1500);
       case 'hatch': return this.arp([392, 523, 659, 784, 1047], 0.06, 0.1, 'triangle', 0.18);
     }
   }

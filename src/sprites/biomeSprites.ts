@@ -81,6 +81,16 @@ export function generateBiomeSprites(scene: Phaser.Scene): void {
       set(x, y, rnd() < 0.4 ? '#2f6b3a' : rnd() < 0.5 ? '#4f9a45' : '#a7d66b');
     }
   });
+  // standing tree seen from above: round leafy canopy with darker rim
+  procTexture(scene, 'treetop', 22, 22, 1, (set) => {
+    const rnd = seededRandom(17);
+    for (let y = 0; y < 22; y++)
+      for (let x = 0; x < 22; x++) {
+        const d = Math.hypot(x - 10.5, y - 10.5) + (rnd() - 0.5) * 2;
+        if (d > 10.5) continue;
+        set(x, y, d > 9.5 ? OUTLINE : d > 7.5 ? '#2f6b3a' : rnd() < 0.3 ? '#a7d66b' : x + y < 20 ? '#5fa83f' : '#4f9a45');
+      }
+  });
   procTexture(scene, 'tar', 30, 14, 2, (set, f) => {
     for (let y = 0; y < 14; y++)
       for (let x = 0; x < 30; x++) {
