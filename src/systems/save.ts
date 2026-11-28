@@ -8,7 +8,7 @@ export interface SaveData {
 }
 
 const KEY = 'extinctish-save-v1';
-const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0, unlocked: ['trex'], lastDino: 'trex' });
+const fresh = (): SaveData => ({ fossils: 0, upgrades: {}, best: 0, runs: 0, unlocked: [], lastDino: 'trex' });
 
 export function loadSave(): SaveData {
   try {

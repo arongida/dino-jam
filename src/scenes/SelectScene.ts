@@ -10,6 +10,7 @@ const CARD_W = 62;
 export class SelectScene extends Phaser.Scene {
   private save!: SaveData;
   private sel = 0;
+  private starter = false; // first visit: one dino of your choice is free
   private sprites: Phaser.GameObjects.Sprite[] = [];
   private costTexts: Phaser.GameObjects.Text[] = [];
   private frames!: Phaser.GameObjects.Graphics;
@@ -23,6 +24,7 @@ export class SelectScene extends Phaser.Scene {
 
   init(): void {
     this.save = loadSave();
+    this.starter = this.save.unlocked.length === 0;
     this.sel = Math.max(0, DINO_ORDER.indexOf(this.save.lastDino));
     this.sprites = [];
     this.costTexts = [];
@@ -31,7 +33,7 @@ export class SelectScene extends Phaser.Scene {
   create(): void {
     this.cameras.main.setZoom(2).centerOn(W / 2, H / 2).fadeIn(200);
     this.add.rectangle(0, 0, W, H, 0x1c1a2e).setOrigin(0);
-    this.text(W / 2, 8, 'PICK YOUR DINO', '#ffe08a').setOrigin(0.5, 0);
+    this.text(W / 2, 8, this.starter ? 'PICK YOUR STARTER' : 'PICK YOUR DINO', '#ffe08a').setOrigin(0.5, 0);
     this.frames = this.add.graphics();
     this.pips = this.add.graphics();
 
@@ -61,7 +63,7 @@ export class SelectScene extends Phaser.Scene {
     kb.on('keydown-D', () => move(1));
     kb.on('keydown-SPACE', () => this.confirm());
     kb.on('keydown-ENTER', () => this.confirm());
-    kb.on('keydown-ESC', () => this.scene.start('Nest'));
+    kb.on('keydown-ESC', () => !this.starter && this.scene.start('Nest'));
     this.refresh();
   }
 
@@ -70,7 +72,7 @@ export class SelectScene extends Phaser.Scene {
   }
 
   private unlocked(id: string): boolean {
-    return this.save.unlocked.includes(id);
+    return this.starter || this.save.unlocked.includes(id);
   }
 
   private confirm(): void {
@@ -89,6 +91,7 @@ export class SelectScene extends Phaser.Scene {
       this.refresh();
       return;
     }
+    if (this.starter) this.save.unlocked.push(dino.id);
     this.save.lastDino = dino.id;
     writeSave(this.save);
     this.cameras.main.fadeOut(250);
@@ -134,7 +137,9 @@ export class SelectScene extends Phaser.Scene {
     });
 
     this.t.action.setText(
-      open
+      this.starter
+        ? 'L/R pick  SPACE choose (free!)'
+        : open
         ? 'L/R pick  SPACE hatch  ESC nest'
         : `L/R pick  SPACE unlock (${dino.cost})  ESC nest`,
     );

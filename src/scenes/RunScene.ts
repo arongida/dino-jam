@@ -31,6 +31,8 @@ interface Thing extends Phaser.GameObjects.Sprite {
   smashLevel: number; // stage.smash needed to plough through it
   value: number; // food value
   heal: number; // hearts restored when eaten
+  launched: boolean; // bowled by a tail spin
+  combo: number;
 }
 
 export class RunScene extends Phaser.Scene {
@@ -248,6 +250,11 @@ export class RunScene extends Phaser.Scene {
     const ploughAll = abilityOn && (this.dino.ability === 'charge' || this.dino.ability === 'spin');
     const reach = this.dino.ability === 'spin' && abilityOn ? 22 * this.sizeScale : playerR;
     for (const t of [...this.things]) {
+      if (!t.active) continue; // destroyed earlier this frame by a bowled rock
+      if (t.launched) {
+        this.updateLaunched(t, dt);
+        continue;
+      }
       t.y += (this.speed * (charging ? 1.8 : 1) + t.extraVy) * dt;
       t.x += t.vx * dt;
       if (t.x < MIN_X || t.x > MAX_X) {
@@ -266,7 +273,9 @@ export class RunScene extends Phaser.Scene {
       } else if (t.value > 0) {
         this.eat(t);
       } else if (grounded) {
-        if (ploughAll || st.smash >= t.smashLevel) {
+        if (ploughAll && this.dino.ability === 'spin') {
+          this.launch(t);
+        } else if (ploughAll || st.smash >= t.smashLevel) {
           this.smash(t, true);
         } else if (!invuln) {
           this.smash(t, false);
@@ -305,7 +314,7 @@ export class RunScene extends Phaser.Scene {
 
   private spawn(kind: Kind, texture: string): Thing {
     const t = this.add.sprite(Phaser.Math.Between(MIN_X, MAX_X), -12, texture) as Thing;
-    Object.assign(t, { kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0 });
+    Object.assign(t, { kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0 });
     t.setDepth(2);
     this.things.push(t);
     return t;
@@ -323,19 +332,28 @@ export class RunScene extends Phaser.Scene {
     this.abilityReadyAt = time + ab.cooldown;
     switch (this.dino.ability) {
       case 'roar': {
-        const radius = 70;
-        this.floater(this.player.x, this.player.y - 24, 'RAWR', '#ffe08a');
+        // a cone straight ahead: clears what's coming, not what's on you
+        const range = 120, half = 0.7;
+        const { x, y } = this.player;
+        this.floater(x, y - 24, 'RAWR', '#ffe08a');
         this.cameras.main.shake(250, 0.012);
-        const ring = { r: 6 };
+        const wave = { r: 8 };
         this.tweens.add({
-          targets: ring, r: radius, duration: 300, ease: 'Quad.Out',
-          onUpdate: () =>
-            this.ring.clear().lineStyle(2, 0xffe08a, 1 - ring.r / radius).strokeCircle(this.player.x, this.player.y, ring.r),
+          targets: wave, r: range, duration: 320, ease: 'Quad.Out',
+          onUpdate: () => {
+            const a = 1 - wave.r / range;
+            this.ring.clear().lineStyle(2, 0xffe08a, a).beginPath()
+              .arc(x, y - 10, wave.r, -Math.PI / 2 - half, -Math.PI / 2 + half).strokePath()
+              .lineStyle(1, 0xffe08a, a * 0.6).beginPath()
+              .arc(x, y - 10, wave.r * 0.7, -Math.PI / 2 - half, -Math.PI / 2 + half).strokePath();
+          },
           onComplete: () => this.ring.clear(),
         });
-        for (const t of [...this.things])
-          if (t.value === 0 && t.kind !== 'fossil' && Phaser.Math.Distance.Between(t.x, t.y, this.player.x, this.player.y) < radius)
-            this.smash(t, true);
+        for (const t of [...this.things]) {
+          if (t.value > 0 || t.kind === 'fossil') continue;
+          const dx = t.x - x, dy = t.y - (y - 10);
+          if (dy < 0 && Math.hypot(dx, dy) < range && Math.abs(Math.atan2(dx, -dy)) < half) this.smash(t, true);
+        }
         break;
       }
       case 'charge':
@@ -365,6 +383,36 @@ export class RunScene extends Phaser.Scene {
         this.tweens.add({ targets: this.player, angle: 360, duration: 500, onComplete: () => this.player.setAngle(0) });
         this.floater(this.player.x, this.player.y - 24, 'WHEEE', '#ffe08a');
         break;
+    }
+  }
+
+  /** Tail spin doesn't destroy: it bowls the obstacle back up the screen. */
+  private launch(t: Thing): void {
+    t.launched = true;
+    t.combo = 0;
+    t.vx = Math.sign(t.x - this.player.x || 1) * Phaser.Math.Between(30, 110);
+    t.extraVy = -260;
+    t.anims?.stop();
+    this.tweens.add({ targets: t, angle: 720, duration: 900 });
+    this.fx.chip.explode(4, t.x, t.y);
+  }
+
+  private updateLaunched(t: Thing, dt: number): void {
+    t.y += t.extraVy * dt;
+    t.x += t.vx * dt;
+    if (t.x < MIN_X || t.x > MAX_X) {
+      t.vx *= -1;
+      t.x = Phaser.Math.Clamp(t.x, MIN_X, MAX_X);
+    }
+    if (t.y < -24) return this.remove(t);
+    for (const o of [...this.things]) {
+      if (o === t || o.launched || o.value > 0 || o.kind === 'fossil') continue;
+      if (Phaser.Math.Distance.Between(t.x, t.y, o.x, o.y) > t.r + o.r) continue;
+      t.combo++;
+      this.smash(o, true);
+      this.fossils += t.combo; // chains pay more
+      this.fossilText.setText(`${this.fossils}`);
+      this.floater(o.x, o.y - 6, t.combo > 1 ? `STRIKE x${t.combo}! +${t.combo}` : 'STRIKE! +1', '#efe2c4');
     }
   }
 

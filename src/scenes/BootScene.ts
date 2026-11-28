@@ -1,5 +1,6 @@
 import Phaser from 'phaser';
 import { generateSprites } from '../sprites/sprites';
+import { loadSave } from '../systems/save';
 
 export class BootScene extends Phaser.Scene {
   constructor() {
@@ -8,6 +9,7 @@ export class BootScene extends Phaser.Scene {
 
   create(): void {
     generateSprites(this);
-    this.scene.start('Nest');
+    // brand-new players pick a free starter first
+    this.scene.start(loadSave().unlocked.length === 0 ? 'Select' : 'Nest');
   }
 }

@@ -7,10 +7,10 @@ export interface AbilityDef {
 }
 
 export const ABILITIES: Record<AbilityId, AbilityDef> = {
-  roar: { name: 'ROAR', cooldown: 8000, desc: 'Shatters every\nrock nearby. Rude.' },
-  charge: { name: 'CHARGE', cooldown: 9000, desc: 'Unstoppable 1.2s.\nAlso unsteerable.' },
-  dash: { name: 'DASH', cooldown: 2200, desc: 'Quick sidestep.\nCan\'t be touched\nmid-dash.' },
-  spin: { name: 'TAIL SPIN', cooldown: 6000, desc: 'Smashes all\naround you.' },
+  roar: { name: 'ROAR', cooldown: 8000, desc: 'Clears the way\nahead. Loudly.' },
+  charge: { name: 'CHARGE', cooldown: 9000, desc: 'No brakes.' },
+  dash: { name: 'DASH', cooldown: 2200, desc: 'Quick sidestep.' },
+  spin: { name: 'TAIL SPIN', cooldown: 6000, desc: 'Swing first.\nBowl later.' },
 };
 
 export interface DinoDef {
@@ -28,7 +28,7 @@ export interface DinoDef {
 export const DINOS: Record<string, DinoDef> = {
   trex: {
     id: 'trex', name: 'T-REX', maxHp: 3, steerSpeed: 120, radius: 5, growthNeed: 1,
-    ability: 'roar', cost: 0, blurb: 'Tiny arms. Big ego.\nBalanced, allegedly.',
+    ability: 'roar', cost: 30, blurb: 'Tiny arms. Big ego.\nBalanced, allegedly.',
   },
   trike: {
     id: 'trike', name: 'TRICERATOPS', maxHp: 5, steerSpeed: 95, radius: 6, growthNeed: 1.3,
@@ -40,7 +40,7 @@ export const DINOS: Record<string, DinoDef> = {
   },
   stego: {
     id: 'stego', name: 'STEGOSAURUS', maxHp: 4, steerSpeed: 100, radius: 6, growthNeed: 1,
-    ability: 'spin', cost: 60, blurb: 'Brain: walnut.\nTail: murder.',
+    ability: 'spin', cost: 45, blurb: 'Brain: walnut.\nTail: murder.',
   },
 };
 
