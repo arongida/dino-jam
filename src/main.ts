@@ -8,8 +8,8 @@ document.fonts.load('8px "Press Start 2P"').finally(() => {
   new Phaser.Game({
     type: Phaser.AUTO,
     parent: 'game',
-    width: 320,
-    height: 180,
+    width: 640, // 2x the 320x180 art resolution; scenes zoom the camera 2x
+    height: 360,
     pixelArt: true,
     backgroundColor: '#12101a',
     scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },

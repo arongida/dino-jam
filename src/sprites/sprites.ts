@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { gridTexture, procTexture, seededRandom, Palette } from './pixels';
+import { gridTexture, procTexture, seededRandom, withOutline, Palette } from './pixels';
 import { buildTrexFrames, DINO_PAL } from './dinoParts';
 
 const OUTLINE = '#1b1424';
@@ -16,10 +16,92 @@ const HEART_FULL = [
 ];
 const HEART_EMPTY = HEART_FULL.map((r) => r.replace(/[RP]/g, 'e'));
 
+// ---------- Food ----------
+const FOOD_PAL: Palette = {
+  k: OUTLINE,
+  l: '#a7d66b',
+  f: '#5fa83f',
+  F: '#c8ec8a',
+  r: '#d0443a',
+  R: '#ff8a70',
+  g: '#2f6b3a',
+};
+const FERN = [
+  '....l....',
+  '.l..l..l.',
+  '..lfffl..',
+  '..ffFff..',
+  'lffFFFffl',
+  '..ffFff..',
+  '..lfffl..',
+  '.l..l..l.',
+  '....l....',
+];
+const FRUIT = [
+  '.rr.rr.',
+  'rRrrRrr',
+  'rrr.rrr',
+  '.rrRrr.',
+  '..rrr..',
+  '...g...',
+];
+
+// ---------- Egg (3 frames: intact, cracked, about to pop) ----------
+const EGG_PAL: Palette = { k: OUTLINE, e: '#efe6c8', E: '#fffaf0', s: '#9bbf6a', c: OUTLINE };
+const EGG = [
+  '...eeee...',
+  '..eEeeee..',
+  '.eEeeeeee.',
+  '.eeeeseee.',
+  'eeeseeeeee',
+  'eeeeeeesee',
+  'eeeeeeeeee',
+  'eseeeeeeee',
+  'eeeeeeseee',
+  '.eeeeeeee.',
+  '..eeeeee..',
+  '...eeee...',
+];
+const crack = (rows: string[], pts: [number, number][]) =>
+  rows.map((r, y) => [...r].map((ch, x) => (pts.some(([px, py]) => px === x && py === y) ? 'c' : ch)).join(''));
+const EGG_1 = crack(EGG, [[2, 5], [3, 4], [4, 5], [5, 4], [6, 5]]);
+const EGG_2 = crack(EGG_1, [[1, 6], [7, 4], [8, 5], [4, 6], [4, 7], [6, 3], [5, 2]]);
+
+/** Round rock, optionally with crack bands that slide down = rolling toward you. */
+function rockTexture(scene: Phaser.Scene, key: string, size: number, frames: number, seed: number): void {
+  procTexture(scene, key, size, size, frames, (set, f) => {
+    const c0 = (size - 1) / 2, r = size / 2 - 0.4;
+    const rnd = seededRandom(seed);
+    const pits = Array.from({ length: 3 }, () => [rnd() * size, rnd() * size]);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - c0, dy = y - c0;
+        const d = Math.hypot(dx, dy);
+        if (d > r) continue;
+        let c = '#8a7a6b';
+        if (dx + dy < -size * 0.3) c = '#b3a291';
+        else if (dx + dy > size * 0.3) c = '#5e5148';
+        if (frames > 1) {
+          // bands bow like lines on a sphere and slide down as it rolls
+          const band = Math.round(y - f * 2 - dx * dx * 0.12);
+          if (((band % 12) + 12) % 12 === 0 && Math.abs(dx) < size * 0.36) c = '#463b35';
+        } else if (pits.some(([px, py]) => Math.abs(px - x) < 1 && Math.abs(py - y) < 1)) {
+          c = '#5e5148';
+        }
+        if (d > r - 1.1) c = OUTLINE;
+        set(x, y, c);
+      }
+    }
+  });
+}
+
 /** Generate every texture + animation the game uses. Call once in Boot. */
 export function generateSprites(scene: Phaser.Scene): void {
   gridTexture(scene, 'trex', buildTrexFrames(), DINO_PAL);
   gridTexture(scene, 'heart', [HEART_FULL, HEART_EMPTY], HEART_PAL);
+  gridTexture(scene, 'fern', [withOutline(FERN)], FOOD_PAL);
+  gridTexture(scene, 'fruit', [withOutline(FRUIT)], FOOD_PAL);
+  gridTexture(scene, 'egg', [EGG, EGG_1, EGG_2].map((r) => withOutline(r)), EGG_PAL);
 
   scene.anims.create({
     key: 'trex-run',
@@ -28,25 +110,8 @@ export function generateSprites(scene: Phaser.Scene): void {
     repeat: -1,
   });
 
-  // ---------- Boulder: 14x14, 4 frames, crack lines scroll down = rolling at you ----------
-  procTexture(scene, 'boulder', 14, 14, 6, (set, f) => {
-    const cx = 6.5, cy = 6.5, r = 6.6;
-    for (let y = 0; y < 14; y++) {
-      for (let x = 0; x < 14; x++) {
-        const dx = x - cx, dy = y - cy;
-        const d = Math.hypot(dx, dy);
-        if (d > r) continue;
-        let c = '#8a7a6b';
-        if (dx + dy < -4) c = '#b3a291';
-        else if (dx + dy > 4) c = '#5e5148';
-        // bands bow outward like lines on a sphere and slide down as it rolls toward you
-        const band = Math.round(y - f * 2 - (dx * dx) * 0.12);
-        if (((band % 12) + 12) % 12 === 0 && Math.abs(dx) < 5) c = '#463b35';
-        if (d > r - 1.1) c = OUTLINE;
-        set(x, y, c);
-      }
-    }
-  });
+  rockTexture(scene, 'boulder', 14, 6, 1);
+  rockTexture(scene, 'rock', 8, 1, 3);
   scene.anims.create({
     key: 'boulder-roll',
     frames: scene.anims.generateFrameNumbers('boulder', { start: 0, end: 5 }),
@@ -67,13 +132,11 @@ export function generateSprites(scene: Phaser.Scene): void {
     for (let y = 0; y < 64; y++) for (let x = 0; x < 64; x++) set(x, y, '#5a7d34');
     for (let i = 0; i < 220; i++)
       set(rnd() * 64, rnd() * 64, rnd() < 0.5 ? '#4c6c2c' : '#6a9140');
-    // small fern tufts
     for (let i = 0; i < 6; i++) {
       const tx = 3 + Math.floor(rnd() * 58), ty = 3 + Math.floor(rnd() * 58);
       for (const [ox, oy] of [[0, 0], [-1, -1], [1, -1], [-2, -2], [2, -2], [0, -1], [0, -2]])
         set(tx + ox, ty + oy, '#3f6327');
     }
-    // dirt patches
     for (let i = 0; i < 3; i++) {
       const px = rnd() * 64, py = rnd() * 64;
       for (let j = 0; j < 14; j++) set(px + rnd() * 6, py + rnd() * 4, '#6e5a3a');
@@ -95,8 +158,14 @@ export function generateSprites(scene: Phaser.Scene): void {
     }
   });
 
-  // ---------- 2x2 debris particle ----------
+  // ---------- Particles ----------
   procTexture(scene, 'chip', 2, 2, 1, (set) => {
     set(0, 0, '#b3a291'); set(1, 0, '#8a7a6b'); set(0, 1, '#8a7a6b'); set(1, 1, '#5e5148');
+  });
+  procTexture(scene, 'leaf', 2, 2, 1, (set) => {
+    set(0, 0, '#c8ec8a'); set(1, 0, '#a7d66b'); set(0, 1, '#a7d66b'); set(1, 1, '#5fa83f');
+  });
+  procTexture(scene, 'shell', 2, 2, 1, (set) => {
+    set(0, 0, '#fffaf0'); set(1, 0, '#efe6c8'); set(0, 1, '#efe6c8');
   });
 }

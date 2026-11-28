@@ -71,3 +71,17 @@ export function seededRandom(seed: number): () => number {
     return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
   };
 }
+
+/** Pad a grid by 1px and draw a 1px outline ('k') around every filled pixel. */
+export function withOutline(rows: string[], ch = 'k'): string[] {
+  const w = rows[0].length + 2;
+  const g = ['.'.repeat(w), ...rows.map((r) => `.${r}.`), '.'.repeat(w)].map((r) => [...r]);
+  const out = g.map((r) => [...r]);
+  for (let y = 0; y < g.length; y++)
+    for (let x = 0; x < w; x++) {
+      if (g[y][x] !== '.') continue;
+      const n = [g[y - 1]?.[x], g[y + 1]?.[x], g[y][x - 1], g[y][x + 1]];
+      if (n.some((c) => c !== undefined && c !== '.')) out[y][x] = ch;
+    }
+  return out.map((r) => r.join(''));
+}
