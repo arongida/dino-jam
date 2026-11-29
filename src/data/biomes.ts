@@ -30,13 +30,13 @@ export const BIOMES: BiomeDef[] = [
     name: 'VOLCANIC PLAINS', quip: 'The floor is lava.\nPartially.', start: 700,
     ground: 'ground-volcano', wall: 'cliff', wallTint: 0xffffff,
     hazards: { boulder: 3, rock: 1, lava: 3 },
-    enemies: { rival: 2, mosquito: 1 }, enemyEvery: [2500, 4200],
+    enemies: { rival: 2, mosquito: 1 }, enemyEvery: [2800, 4600],
   },
   {
     name: 'THE SKY IS ON FIRE', quip: 'This is fine.', start: 1050,
     ground: 'ground-fire', wall: 'cliff', wallTint: 0xff9a80,
-    hazards: { meteorite: 4, boulder: 2, lava: 2 },
-    enemies: { ptero: 3, rival: 1 }, enemyEvery: [2000, 3500],
+    hazards: { meteorite: 3, boulder: 2, lava: 2, rock: 1 },
+    enemies: { ptero: 3, rival: 1 }, enemyEvery: [2600, 4200],
   },
 ];
 

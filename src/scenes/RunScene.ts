@@ -17,7 +17,7 @@ const MAX_X = W - WALL - 6;
 const PLAYER_Y = 132;
 
 const START_SPEED = 62; // world scroll px/s
-const MAX_SPEED = 170;
+const MAX_SPEED = 160;
 const SPEED_RAMP = 1.4; // px/s gained per second (~90s to max)
 const JUMP_HEIGHT = 14;
 const JUMP_MS = 560;
@@ -337,7 +337,7 @@ export class RunScene extends Phaser.Scene {
     this.obstacleTimer -= worldMs;
     if (this.obstacleTimer <= 0) {
       this.spawnHazard(pick(biome.hazards), difficulty);
-      this.obstacleTimer = Phaser.Math.Linear(1050, 380, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
+      this.obstacleTimer = Phaser.Math.Linear(1050, 460, difficulty) * Phaser.Math.FloatBetween(0.7, 1.3);
     }
     this.enemyTimer -= worldMs;
     if (this.enemyTimer <= 0) {
@@ -713,12 +713,12 @@ export class RunScene extends Phaser.Scene {
         const x = Phaser.Math.Clamp(this.player.x + Phaser.Math.Between(-45, 45), MIN_X, MAX_X);
         const t = this.spawn('meteorite', 'shadow');
         t.setPosition(x, PLAYER_Y + Phaser.Math.Between(-40, 10)).setAlpha(0.45).setScale(0.3).setDepth(0.9);
-        Object.assign(t, { harmless: true, scrolls: false, timer: 1100 });
-        this.tweens.add({ targets: t, scale: 2.2, duration: 1100 });
+        Object.assign(t, { harmless: true, scrolls: false, timer: 1250 });
+        this.tweens.add({ targets: t, scale: 2.2, duration: 1250 });
         const fb = this.add.image(-99, -99, 'fireball').setDepth(14);
         const p = { v: 0 };
         this.tweens.add({
-          targets: p, v: 1, delay: 650, duration: 450, ease: 'Quad.In',
+          targets: p, v: 1, delay: 800, duration: 450, ease: 'Quad.In',
           onUpdate: () => fb.active && fb.setPosition(t.x + 60 * (1 - p.v), t.y - 130 * (1 - p.v)),
         });
         t.onRemove = () => fb.destroy();
