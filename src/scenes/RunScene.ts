@@ -90,6 +90,7 @@ export class RunScene extends Phaser.Scene {
   private jumpBufferUntil = 0; // jump pressed slightly before landing
   private squash = { x: 1, y: 1 }; // jump stretch / landing squash
   private lastSteerDir = 0;
+  private lunge = { v: 0 }; // forward snap when eating
   private popupObjs: Phaser.GameObjects.GameObject[] = []; // the notification currently on screen
   private fading: Phaser.GameObjects.TileSprite[] = []; // previous biome, still scrolling while it fades
   private player!: Phaser.GameObjects.Sprite;
@@ -101,6 +102,7 @@ export class RunScene extends Phaser.Scene {
   private distText!: Phaser.GameObjects.Text;
   private stageText!: Phaser.GameObjects.Text;
   private growBar!: Phaser.GameObjects.Graphics;
+  private sparkle!: Phaser.GameObjects.Particles.ParticleEmitter;
   private fx!: Record<'chip' | 'leaf' | 'shell' | 'dust' | 'ember', Phaser.GameObjects.Particles.ParticleEmitter>;
 
   private keys!: {
@@ -153,6 +155,7 @@ export class RunScene extends Phaser.Scene {
     this.jumpBufferUntil = 0;
     this.squash = { x: 1, y: 1 };
     this.lastSteerDir = 0;
+    this.lunge = { v: 0 };
   }
 
   create(): void {
@@ -171,6 +174,10 @@ export class RunScene extends Phaser.Scene {
       this.add.particles(0, 0, tex, {
         speed: { min: 30, max: 90 }, lifespan: 400, gravityY: 120, emitting: false,
       }).setDepth(4);
+    this.sparkle = this.add.particles(0, 0, 'star', {
+      speed: { min: 40, max: 110 }, lifespan: 600, scale: { start: 2, end: 0 },
+      tint: [0xffe08a, 0xffffff, 0xa7d66b], emitting: false,
+    }).setDepth(4);
     this.fx = { chip: burst('chip'), leaf: burst('leaf'), shell: burst('shell'), dust: burst('dust'), ember: burst('ember') };
 
     // HUD
@@ -221,6 +228,7 @@ export class RunScene extends Phaser.Scene {
       audio.sfx('hatch');
       egg.destroy();
       this.player.setVisible(true).play(`${this.dino.id}-run`);
+      this.setSquash(0.5, 1.6, 400); // pops out of the shell
       this.shadow.setVisible(true);
       this.popup(Phaser.Utils.Array.GetRandom(HATCH_QUIPS).replace('{name}', this.dino.name), '#f4f1de', 36, 3200);
       const hint = this.text(W / 2, 88, `A/D steer  SPACE jump\nSHIFT ${ABILITIES[this.dino.ability].name}\nEat plants to grow\n\nPress any key to run`, '#c8ec8a')
@@ -279,7 +287,7 @@ export class RunScene extends Phaser.Scene {
     }
     if (Phaser.Input.Keyboard.JustDown(this.keys.ability) && time >= this.abilityReadyAt) this.useAbility(time);
     this.drawAbilityBar(time);
-    this.player.y = PLAYER_Y - this.z;
+    this.player.y = PLAYER_Y - this.z - this.lunge.v * this.sizeScale;
     const lift = 1 + this.z / 50;
     this.player.setScale(this.sizeScale * lift * this.squash.x, this.sizeScale * lift * this.squash.y);
     this.shadow.setPosition(this.player.x, PLAYER_Y + 2 * this.sizeScale)
@@ -947,6 +955,10 @@ export class RunScene extends Phaser.Scene {
   }
 
   private eat(t: Thing): void {
+    this.tweens.killTweensOf(this.lunge);
+    this.lunge.v = 0;
+    this.tweens.add({ targets: this.lunge, v: 3, duration: 60, yoyo: true, ease: 'Quad.Out' });
+    if (this.z === 0) this.setSquash(0.88, 1.15, 140);
     this.fx.leaf.explode(6, t.x, t.y);
     if (t.kind !== 'mammal') audio.sfx('eat');
     let gain = t.value;
@@ -979,6 +991,17 @@ export class RunScene extends Phaser.Scene {
     this.time.delayedCall(120, () => this.player.clearTint());
     this.cameras.main.shake(200, 0.006);
     audio.sfx('grow');
+    this.sparkle.explode(16, this.player.x, this.player.y);
+    for (const delay of [0, 220]) {
+      const aura = this.add
+        .sprite(this.player.x, this.player.y, this.player.texture.key, this.player.frame.name)
+        .setTintFill(0xffe08a).setAlpha(0.7).setScale(this.sizeScale).setDepth(2.9);
+      this.tweens.add({
+        targets: aura, scale: st.scale * 1.5, alpha: 0, delay, duration: 450, ease: 'Quad.Out',
+        onUpdate: () => aura.setPosition(this.player.x, this.player.y),
+        onComplete: () => aura.destroy(),
+      });
+    }
     this.popup(`${st.name}!\n${st.quip}`, '#ffe08a', 46);
     this.dramaticSlowmo();
   }
@@ -998,7 +1021,7 @@ export class RunScene extends Phaser.Scene {
     this.time.delayedCall(110, () => this.player.clearTint());
     this.hp--;
     audio.sfx('hit');
-    this.loseGrowth();
+    if (this.hp > 0) this.loseGrowth(); // a fatal hit doesn't need a devolve notice
     this.refreshHud();
     this.cameras.main.shake(150, 0.02);
     this.invulnUntil = time + INVULN_MS;
@@ -1048,6 +1071,26 @@ export class RunScene extends Phaser.Scene {
     return this.stats.maxHp + STAGES[this.stage].hpBonus;
   }
 
+  /** Flip over, flop, and fossilise on the spot. */
+  private deathTumble(): void {
+    const p = this.player;
+    const side = Math.random() < 0.5 ? -1 : 1;
+    this.tweens.killTweensOf(this);
+    this.z = 0;
+    this.tweens.add({ targets: p, angle: side * 200, duration: 500, ease: 'Quad.Out' });
+    this.tweens.add({ targets: p, y: p.y - 10, duration: 220, yoyo: true, ease: 'Quad.Out' });
+    this.tweens.add({ targets: p, x: p.x + side * 10, duration: 500 });
+    this.time.delayedCall(520, () => {
+      this.fx.dust.explode(10, p.x, p.y + 4);
+      audio.sfx('land');
+      const bones = this.add
+        .sprite(p.x, p.y, `${this.dino.id}-bones`)
+        .setScale(p.scaleX, p.scaleY).setAngle(p.angle).setAlpha(0).setDepth(p.depth);
+      this.tweens.add({ targets: bones, alpha: 1, duration: 600 });
+      this.tweens.add({ targets: [p, this.shadow], alpha: 0, duration: 600 });
+    });
+  }
+
   private die(cause: string): void {
     this.dead = true;
     if (cause !== 'meteor') {
@@ -1055,8 +1098,10 @@ export class RunScene extends Phaser.Scene {
       audio.sfx('death');
     }
     this.player.anims.stop();
-    this.player.setAlpha(1).setTint(0x888888);
+    this.player.setAlpha(1).clearTint();
     this.cameras.main.shake(300, 0.03);
+    if (cause !== 'meteor') this.deathTumble();
+    for (const o of this.popupObjs) o.destroy();
 
     // pay out + save before anything can go wrong
     const reward = runRewards(this.fossils, this.distance, this.peakStage, cause === 'meteor' ? METEOR_BONUS : 0);
@@ -1089,9 +1134,9 @@ export class RunScene extends Phaser.Scene {
     ];
     lines.forEach((t, i) => {
       t.setOrigin(0.5).setDepth(21).setAlpha(0);
-      this.tweens.add({ targets: t, alpha: 1, delay: 300 + i * 200, duration: 300 });
+      this.tweens.add({ targets: t, alpha: 1, delay: 1100 + i * 200, duration: 300 });
     });
-    this.time.delayedCall(1200, () => {
+    this.time.delayedCall(1900, () => {
       const kb = this.input.keyboard!;
       kb.once('keydown-SPACE', () => this.scene.start('Nest'));
       kb.once('keydown-R', () => this.scene.restart({ dino: this.dino.id }));
