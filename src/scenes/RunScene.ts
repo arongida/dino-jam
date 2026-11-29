@@ -345,6 +345,7 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       this.move(t, dt, groundSpeed);
+      if ((t.kind === 'boulder' || t.kind === 'rival') && !t.harmless) this.bulldoze(t);
       if (t.timer > 0) {
         t.timer -= worldMs;
         if (t.timer <= 0) t.onExpire?.();
@@ -439,6 +440,25 @@ export class RunScene extends Phaser.Scene {
       return;
     }
     t.x += t.vx * dt;
+  }
+
+  /** Boulders flatten critters; charging rivals plough through obstacles. */
+  private bulldoze(t: Thing): void {
+    for (const o of [...this.things]) {
+      if (o === t || !o.active || o.launched || o.harmless) continue;
+      const hitsIt = t.kind === 'boulder' ? o.kind === 'mammal' : ['rock', 'boulder', 'log'].includes(o.kind);
+      if (!hitsIt) continue;
+      const near = o.rect
+        ? t.x > o.x + o.rect.x0 - t.r && t.x < o.x + o.rect.x1 + t.r && Math.abs(t.y - o.y) < o.rect.h + t.r
+        : Phaser.Math.Distance.Between(t.x, t.y, o.x, o.y) < t.r + o.r;
+      if (!near) continue;
+      if (o.kind === 'mammal') {
+        this.floater(o.x, o.y - 8, 'squish', '#c8b890');
+        audio.sfx('stomp');
+        this.fx.chip.explode(5, o.x, o.y);
+        this.remove(o);
+      } else this.smash(o, true);
+    }
   }
 
   private flee(t: Thing): void {
@@ -635,26 +655,6 @@ export class RunScene extends Phaser.Scene {
       this.takeHit(now, 'meteorite', { x });
   }
 
-  private warn(x: number, y: number, scrolls: boolean, ms: number, then: (w: Thing) => void): void {
-    const w = this.spawn('warn', 'fireball');
-    w.setVisible(false);
-    Object.assign(w, { harmless: true, scrolls, timer: ms });
-    w.setPosition(x, y);
-    audio.sfx('warn');
-    const mark = this.text(x, y, '!', '#ff4040').setOrigin(0.5).setFontSize(16).setDepth(12);
-    this.tweens.add({ targets: mark, alpha: 0.2, duration: 120, yoyo: true, repeat: -1 });
-    const follow = () => w.active && mark.setPosition(w.x, w.y);
-    this.events.on(Phaser.Scenes.Events.UPDATE, follow);
-    w.onRemove = () => {
-      this.events.off(Phaser.Scenes.Events.UPDATE, follow);
-      mark.destroy();
-    };
-    w.onExpire = () => {
-      then(w);
-      this.remove(w);
-    };
-  }
-
   private spawnEnemy(kind: EnemyKind): void {
     switch (kind) {
       case 'mammal': {
@@ -677,25 +677,46 @@ export class RunScene extends Phaser.Scene {
         return;
       }
       case 'ptero': {
+        // its shadow darkens your lane first, then it dives down that lane
         const x = this.player.x;
-        this.warn(x, 14, false, 900, () => {
+        const sh = this.spawn('warn', 'shadow');
+        sh.setPosition(x, PLAYER_Y - 30).setScale(0.6, 1).setAlpha(0.15).setDepth(0.9);
+        Object.assign(sh, { harmless: true, scrolls: false, timer: 950 });
+        this.tweens.add({ targets: sh, scaleX: 2.6, scaleY: 1.8, alpha: 0.45, duration: 950, ease: 'Quad.In' });
+        audio.sfx('screech');
+        sh.onExpire = () => {
+          this.remove(sh);
           const t = this.spawn('ptero', 'ptero');
           t.play('ptero-anim');
           t.setPosition(x, -14).setDepth(7);
           Object.assign(t, { r: 7, scrolls: false });
-        });
+        };
         return;
       }
       case 'rival': {
         const left = Math.random() < 0.5;
         const y = Phaser.Math.Between(PLAYER_Y - 45, PLAYER_Y + 5);
-        this.warn(left ? MIN_X : MAX_X, y, false, 900, (w) => {
-          const others = DINO_ORDER.filter((d) => d !== this.dino.id);
-          const t = this.spawn('rival', Phaser.Utils.Array.GetRandom(others));
-          t.play(`${t.texture.key}-run`);
-          t.setPosition(left ? WALL - 10 : W - WALL + 10, w.y).setAngle(left ? 90 : -90).setTint(0xff8080);
-          Object.assign(t, { vx: left ? 230 : -230, r: 7, smashLevel: 2, scrolls: false });
+        // peeks out of the jungle, paws the dirt, then charges across your row
+        const others = DINO_ORDER.filter((d) => d !== this.dino.id);
+        const t = this.spawn('rival', Phaser.Utils.Array.GetRandom(others));
+        t.play(`${t.texture.key}-run`);
+        const edge = left ? WALL + 2 : W - WALL - 2;
+        t.setPosition(edge, y).setAngle(left ? 90 : -90).setTint(0xff8080).setDepth(6);
+        Object.assign(t, { r: 7, smashLevel: 2, scrolls: false, harmless: true, timer: 950 });
+        const paw = this.tweens.add({ targets: t, x: edge + (left ? -3 : 3), duration: 110, yoyo: true, repeat: -1 });
+        const dust = this.time.addEvent({
+          delay: 90, repeat: 9,
+          callback: () => t.active && this.fx.dust.explode(3, edge + (left ? 6 : -6), y + Phaser.Math.Between(-4, 4)),
         });
+        audio.sfx('snort');
+        t.onRemove = () => dust.remove();
+        t.onExpire = () => {
+          paw.stop();
+          dust.remove();
+          t.setDepth(2);
+          Object.assign(t, { harmless: false, vx: left ? 230 : -230 });
+          audio.sfx('charge');
+        };
         return;
       }
     }

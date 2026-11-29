@@ -209,6 +209,8 @@ class Audio {
         this.tone(300, 0.12, 'square', 0.15, 90);
         return this.noise(0.06, 0.2, 'bandpass', 1500);
       case 'close': return this.arp([1320, 1760], 0.05, 0.08, 'triangle', 0.15);
+      case 'screech': return this.tone(1800, 0.45, 'sawtooth', 0.06, 900);
+      case 'snort': return this.noise(0.25, 0.2, 'bandpass', 500, 250);
       case 'creak': return this.tone(140, 0.5, 'sawtooth', 0.06, 95);
       case 'thud':
         this.noise(0.25, 0.35, 'lowpass', 600, 80);
