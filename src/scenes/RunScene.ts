@@ -37,6 +37,7 @@ interface Thing extends Phaser.GameObjects.Sprite {
   value: number; // food value
   heal: number; // hearts restored when eaten
   launched: boolean; // bowled by a tail spin
+  passed: boolean; // already went by the player (near-miss check done)
   combo: number;
   // hazards / enemies
   terrain: boolean; // tar, lava: can't be smashed, bowled or roared away
@@ -85,6 +86,10 @@ export class RunScene extends Phaser.Scene {
   private biome = 0;
   private inTar = false;
   private finale = false;
+  private hitStopUntil = 0; // brief freeze on impact
+  private jumpBufferUntil = 0; // jump pressed slightly before landing
+  private squash = { x: 1, y: 1 }; // jump stretch / landing squash
+  private lastSteerDir = 0;
   private popupObjs: Phaser.GameObjects.GameObject[] = []; // the notification currently on screen
   private fading: Phaser.GameObjects.TileSprite[] = []; // previous biome, still scrolling while it fades
   private player!: Phaser.GameObjects.Sprite;
@@ -144,6 +149,10 @@ export class RunScene extends Phaser.Scene {
     this.walls = [];
     this.fading = [];
     this.popupObjs = [];
+    this.hitStopUntil = 0;
+    this.jumpBufferUntil = 0;
+    this.squash = { x: 1, y: 1 };
+    this.lastSteerDir = 0;
   }
 
   create(): void {
@@ -233,6 +242,7 @@ export class RunScene extends Phaser.Scene {
   // ---------------------------------------------------------------- loop
   update(time: number, deltaMs: number): void {
     if (!this.started || this.dead) return;
+    if (time < this.hitStopUntil) return;
     const dt = (Math.min(deltaMs, 50) / 1000) * this.slowmo;
     const worldMs = deltaMs * this.slowmo;
     const st = STAGES[this.stage];
@@ -253,13 +263,25 @@ export class RunScene extends Phaser.Scene {
     if (!charging) this.vx = Phaser.Math.Linear(this.vx, target, Math.min(1, dt * (target === 0 ? 40 : 25)));
     const halfW = 7 * this.sizeScale;
     this.player.x = Phaser.Math.Clamp(this.player.x + this.vx * dt, MIN_X - 6 + halfW, MAX_X + 6 - halfW);
+    // kick up dirt on sharp direction changes, lean into turns
+    const dir = Math.sign(target);
+    if (dir !== 0 && dir !== this.lastSteerDir && this.z < 2) {
+      this.fx.dust.explode(4, this.player.x - dir * 4 * this.sizeScale, PLAYER_Y + 6 * this.sizeScale);
+    }
+    if (dir !== 0) this.lastSteerDir = dir;
+    const spinning = this.dino.ability === 'spin' && time < this.abilityUntil;
+    if (!spinning) this.player.setAngle((this.vx / this.stats.steer) * 6);
 
     // jump
-    if (Phaser.Input.Keyboard.JustDown(this.keys.jump) && !this.jumping && !this.inTar) this.jump();
+    if (Phaser.Input.Keyboard.JustDown(this.keys.jump)) {
+      if (!this.jumping && !this.inTar) this.jump();
+      else this.jumpBufferUntil = time + 160; // still airborne: jump again on landing
+    }
     if (Phaser.Input.Keyboard.JustDown(this.keys.ability) && time >= this.abilityReadyAt) this.useAbility(time);
     this.drawAbilityBar(time);
     this.player.y = PLAYER_Y - this.z;
-    this.player.setScale(this.sizeScale * (1 + this.z / 50));
+    const lift = 1 + this.z / 50;
+    this.player.setScale(this.sizeScale * lift * this.squash.x, this.sizeScale * lift * this.squash.y);
     this.shadow.setPosition(this.player.x, PLAYER_Y + 2 * this.sizeScale)
       .setScale(this.sizeScale * (1 - this.z / 40));
     this.player.anims.timeScale = (this.speed / START_SPEED) * this.slowmo;
@@ -325,6 +347,7 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       if (t.harmless) continue;
+      this.checkNearMiss(t, grounded, invuln, playerR);
       const food = t.value > 0 || t.kind === 'fossil' || t.kind === 'mammal';
       if (!this.overlaps(t, food || t.terrain ? playerR : reach)) continue;
 
@@ -334,15 +357,15 @@ export class RunScene extends Phaser.Scene {
         case 'mammal': this.eatCritter(t); break;
         case 'tar': if (grounded && !charging) inTar = true; break;
         case 'lava':
-          if (grounded && !invuln) this.takeHit(time, 'lava');
+          if (grounded && !invuln) this.takeHit(time, 'lava', t);
           break;
         case 'mosquito':
-          if (abilityOn) this.smash(t, true);
+          if (abilityOn || !grounded) this.swat(t); // jumping shakes them off
           else if (!invuln) this.bitten(t);
           break;
         case 'ptero': // flying: jumping doesn't help
           if (ploughAll) this.smash(t, true);
-          else if (!invuln) this.takeHit(time, 'ptero');
+          else if (!invuln) this.takeHit(time, 'ptero', t);
           break;
         default:
           if (!grounded) break;
@@ -350,7 +373,7 @@ export class RunScene extends Phaser.Scene {
           else if (ploughAll || st.smash >= t.smashLevel) this.smash(t, true);
           else if (!invuln) {
             if (t.kind !== 'rival') this.smash(t, false);
-            this.takeHit(time, t.kind);
+            this.takeHit(time, t.kind, t);
           }
       }
       if (this.dead) return;
@@ -601,7 +624,7 @@ export class RunScene extends Phaser.Scene {
     const now = this.game.loop.time; // same clock update() uses for invuln
     const invuln = now < this.invulnUntil || now < this.abilityUntil;
     if (!invuln && Phaser.Math.Distance.Between(x, y, this.player.x, this.player.y) < 16 + this.dino.radius * this.sizeScale)
-      this.takeHit(now, 'meteorite');
+      this.takeHit(now, 'meteorite', { x });
   }
 
   private warn(x: number, y: number, scrolls: boolean, ms: number, then: (w: Thing) => void): void {
@@ -701,7 +724,7 @@ export class RunScene extends Phaser.Scene {
   private spawn(kind: Kind, texture: string): Thing {
     const t = this.add.sprite(Phaser.Math.Between(MIN_X, MAX_X), -12, texture) as Thing;
     Object.assign(t, {
-      kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0,
+      kind, vx: 0, extraVy: 0, r: 4, smashLevel: 99, value: 0, heal: 0, launched: false, combo: 0, passed: false,
       terrain: false, harmless: false, bounce: false, scrolls: true, rect: undefined, timer: 0,
       onExpire: undefined, onRemove: undefined, target: undefined, fleeing: false,
     });
@@ -829,17 +852,89 @@ export class RunScene extends Phaser.Scene {
   private jump(): void {
     audio.sfx('jump');
     this.jumping = true;
+    // heavier dinos jump lower and hang slower
+    const heavy = this.sizeScale - 1; // 0 .. 1.5
+    const height = JUMP_HEIGHT / (1 + heavy * 0.35);
+    const duration = JUMP_MS * (1 + heavy * 0.25);
+    this.setSquash(0.8, 1.25, 160); // stretch on take-off
+    this.fx.dust.explode(5, this.player.x, PLAYER_Y + 6 * this.sizeScale);
     this.tweens.add({
       targets: this,
-      z: JUMP_HEIGHT,
-      duration: JUMP_MS / 2,
+      z: height,
+      duration: duration / 2,
       ease: 'Sine.Out',
       yoyo: true,
       onComplete: () => {
         this.jumping = false;
         this.z = 0;
+        this.land();
       },
     });
+  }
+
+  private setSquash(x: number, y: number, ms: number): void {
+    this.tweens.killTweensOf(this.squash);
+    Object.assign(this.squash, { x, y });
+    this.tweens.add({ targets: this.squash, x: 1, y: 1, duration: ms, ease: 'Back.Out' });
+  }
+
+  private land(): void {
+    if (this.dead) return;
+    this.setSquash(1.3, 0.75, 220);
+    this.fx.dust.explode(8, this.player.x, PLAYER_Y + 6 * this.sizeScale);
+    audio.sfx('land');
+    const unit = this.stage === STAGES.length - 1;
+    const stompR = this.dino.radius * this.sizeScale + (unit ? 22 : 7);
+    if (unit) {
+      // Absolute Unit landings are a seismic event
+      this.cameras.main.shake(140, 0.006);
+      audio.sfx('thud');
+    }
+    for (const o of [...this.things]) {
+      if (!o.active || o.launched) continue;
+      const d = Phaser.Math.Distance.Between(o.x, o.y, this.player.x, this.player.y);
+      if (d > stompR + o.r) continue;
+      if (o.kind === 'mammal' && !o.harmless) this.stomp(o, 3);
+      else if (o.kind === 'mosquito') this.stomp(o, 1);
+      else if (unit && !untouchable(o) && o.kind !== 'ptero') this.smash(o, true);
+    }
+    if (this.game.loop.time < this.jumpBufferUntil && !this.inTar) {
+      this.jumpBufferUntil = 0;
+      this.jump();
+    }
+  }
+
+  private stomp(t: Thing, food: number): void {
+    audio.sfx('stomp');
+    this.floater(t.x, t.y - 8, `STOMP! +${food}`, '#ffe08a');
+    this.fx.chip.explode(6, t.x, t.y);
+    this.remove(t);
+    this.food += food;
+    while (this.stage < STAGES.length - 1 && this.food >= this.need(this.stage + 1)) this.grow();
+    this.refreshHud();
+  }
+
+  private swat(t: Thing): void {
+    audio.sfx('select');
+    this.fx.dust.explode(3, t.x, t.y);
+    this.remove(t);
+  }
+
+  /** Something dangerous just slid past within a whisker: reward it. */
+  private checkNearMiss(t: Thing, grounded: boolean, invuln: boolean, playerR: number): void {
+    if (t.passed || !['rock', 'boulder', 'rival', 'ptero'].includes(t.kind)) return;
+    const past = t.kind === 'rival' ? Math.sign(t.vx) * (t.x - this.player.x) > 0 : t.y > this.player.y;
+    if (!past) return;
+    t.passed = true;
+    if (invuln || (!grounded && t.kind !== 'ptero')) return; // jumping over it isn't a near miss
+    const gap = t.kind === 'rival'
+      ? Math.abs(t.y - this.player.y) - playerR - t.r
+      : Math.abs(t.x - this.player.x) - playerR - t.r;
+    if (gap < 0 || gap > 6) return;
+    this.fossils++;
+    this.fossilText.setText(`${this.fossils}`);
+    audio.sfx('close');
+    this.floater(this.player.x, this.player.y - 18 * this.sizeScale, 'CLOSE! +1', '#8ab4ff');
   }
 
   private collectFossil(t: Thing): void {
@@ -895,7 +990,12 @@ export class RunScene extends Phaser.Scene {
     this.remove(t);
   }
 
-  private takeHit(time: number, cause: string): void {
+  private takeHit(time: number, cause: string, from?: { x: number }): void {
+    this.hitStopUntil = time + 70;
+    const away = from ? Math.sign(this.player.x - from.x) || (Math.random() < 0.5 ? -1 : 1) : 0;
+    this.vx = away * 220; // shove, steering eases it back
+    this.player.setTintFill(0xffffff);
+    this.time.delayedCall(110, () => this.player.clearTint());
     this.hp--;
     audio.sfx('hit');
     this.loseGrowth();
