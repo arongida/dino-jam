@@ -156,6 +156,65 @@ export function generateBiomeSprites(scene: Phaser.Scene): void {
     withOutline([...CHICKEN_TOP, '..y....y..', '..y....y..']),
   ], CHICKEN_PAL);
 
+  // ---------- ground decals: 4 frames per biome, scattered to break up the floor tile ----------
+  const blob = (set: (x: number, y: number, c: string) => void, cx: number, cy: number, rx: number, ry: number, c: string, edge?: string) => {
+    for (let y = -ry; y <= ry; y++)
+      for (let x = -rx; x <= rx; x++) {
+        const e = (x / rx) ** 2 + (y / ry) ** 2;
+        if (e <= 1) set(cx + x, cy + y, edge && e > 0.6 ? edge : c);
+      }
+  };
+  const decals: Record<string, (set: (x: number, y: number, c: string) => void, f: number) => void> = {
+    jungle: (set, f) => {
+      if (f === 0) for (const [x, y] of [[3, 4], [8, 3], [6, 8]]) { blob(set, x, y, 1, 1, '#e07aa0'); set(x, y, '#ffe08a'); }
+      if (f === 1) { blob(set, 4, 6, 2, 1, '#8a7a6b', '#5e5148'); blob(set, 8, 4, 1, 1, '#b3a291'); }
+      if (f === 2) for (let i = 0; i < 6; i++) { set(3 + i, 9 - (i % 3), '#3f6327'); set(3 + i, 10, '#3f6327'); }
+      if (f === 3) for (const [x, y] of [[6, 9], [5, 8], [7, 8], [4, 7], [8, 7], [6, 7], [6, 6], [3, 6], [9, 6]]) set(x, y, '#2f6b3a');
+    },
+    swamp: (set, f) => {
+      if (f === 0) { blob(set, 6, 6, 4, 3, '#4f9a45', '#2f6b3a'); set(6, 6, '#2c3f44'); set(7, 5, '#2c3f44'); }
+      if (f === 1) for (let i = 0; i < 4; i++) for (let y = 3 + i; y < 11; y++) set(3 + i * 2, y, i % 2 ? '#6a8a4a' : '#8a7a3a');
+      if (f === 2) blob(set, 6, 6, 5, 2, '#2c3f44', '#34492f');
+      if (f === 3) { blob(set, 6, 5, 3, 2, '#c05050'); set(5, 4, '#f4f1de'); set(7, 5, '#f4f1de'); for (let y = 7; y < 10; y++) set(6, y, '#e8e0c0'); }
+    },
+    volcano: (set, f) => {
+      if (f === 0) for (let i = 0; i < 9; i++) set(2 + i, 6 + ((i * 7) % 3) - 1, i % 3 ? '#c0482a' : '#ff8a3a');
+      if (f === 1) { blob(set, 6, 6, 3, 2, '#2a2222', '#4a3a36'); set(5, 5, '#5a4a44'); }
+      if (f === 2) { for (let x = 2; x < 10; x++) set(x, 6, '#d8ccb0'); blob(set, 2, 6, 1, 1, '#d8ccb0'); blob(set, 9, 6, 1, 1, '#d8ccb0'); }
+      if (f === 3) { blob(set, 6, 6, 3, 2, '#1e1818'); blob(set, 6, 6, 1, 1, '#ff8a3a'); }
+    },
+    fire: (set, f) => {
+      if (f === 0) { blob(set, 6, 6, 5, 3, '#2a1612', '#5a2e22'); blob(set, 6, 6, 2, 1, '#1a0e0c'); }
+      if (f === 1) for (const [x, y] of [[3, 3], [8, 5], [5, 8], [9, 9]]) set(x, y, y % 2 ? '#ffb050' : '#ff8a3a');
+      if (f === 2) { for (let y = 2; y < 10; y++) set(6, y, '#d8ccb0'); for (const y of [4, 6, 8]) { set(5, y, '#d8ccb0'); set(7, y, '#d8ccb0'); } }
+      if (f === 3) blob(set, 6, 6, 5, 2, '#3a1e18');
+    },
+  };
+  for (const [biome, draw] of Object.entries(decals)) procTexture(scene, `decal-${biome}`, 12, 12, 4, (set, f) => draw(set, f));
+
+  // ---------- irregular wall edges: overhang into the playfield, tileable vertically ----------
+  const edge = (key: string, base: string, light: string, dark: string, seed: number) =>
+    procTexture(scene, key, 12, 64, 1, (set) => {
+      const rnd = seededRandom(seed);
+      const ph = [rnd() * 6, rnd() * 6];
+      for (let y = 0; y < 64; y++) {
+        // sum of sines with whole periods over 64px keeps it tileable
+        const w = Math.round(4 + 2.5 * Math.sin((y / 64) * Math.PI * 2 * 3 + ph[0]) + 2 * Math.sin((y / 64) * Math.PI * 2 * 7 + ph[1]));
+        for (let x = 0; x <= w; x++) set(x, y, x === w ? OUTLINE : x === w - 1 ? dark : (x + y) % 5 === 0 ? light : base);
+      }
+    });
+  edge('edge-foliage', '#2f6b3a', '#4f9a45', '#1f3f22', 3);
+  edge('edge-cliff', '#463a36', '#5a4a44', '#2e2626', 4);
+
+  // ---------- atmosphere ----------
+  procTexture(scene, 'fog', 40, 14, 1, (set) => {
+    for (let y = 0; y < 14; y++)
+      for (let x = 0; x < 40; x++) {
+        const e = ((x - 19.5) / 20) ** 2 + ((y - 6.5) / 7) ** 2;
+        if (e <= 1) set(x, y, `rgba(200, 220, 200, ${((1 - e) * 0.5).toFixed(2)})`);
+      }
+  });
+
   // ---------- enemies ----------
   gridTexture(scene, 'mammal', [withOutline(MAMMAL_A), withOutline(MAMMAL_B)], MAMMAL_PAL);
   gridTexture(scene, 'mosquito', [withOutline(MOSQ_A), withOutline(MOSQ_B)], MOSQ_PAL);

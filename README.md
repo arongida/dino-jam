@@ -28,6 +28,8 @@ lands. You will die. Your fossils make the next dino a little less doomed.
 
 - **Eat** ferns and fruit to grow. Bigger dinos have more hearts and smash through rocks, but turn slower and are easier to hit. Fruit also heals.
 - **Getting hit** costs a heart *and* knocks growth out of you, which can shrink you back a stage.
+- **Jump** over rocks, rivals and fallen trees. Land on mammals or mosquitoes to **stomp** them; an Absolute Unit landing smashes everything nearby.
+- Scrape past danger without getting hit for a **CLOSE!** fossil bonus.
 - **Fossils** come from pickups, distance, how big you got, and a bonus for making it all the way to the meteor.
 - Spend them in **the Nest** on the evolution tree, or on unlocking new dinos.
 

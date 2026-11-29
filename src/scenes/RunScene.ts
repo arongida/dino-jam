@@ -50,6 +50,7 @@ interface Thing extends Phaser.GameObjects.Sprite {
   onRemove?: () => void; // cleanup for things it owns (fireball, warning mark)
   target?: Thing; // what a mammal is stealing
   fleeing: boolean;
+  shadowImg?: Phaser.GameObjects.Image;
 }
 
 /** Things that abilities and bowled rocks can't touch. */
@@ -64,6 +65,13 @@ function pick<K extends string>(weights: Partial<Record<K, number>>): K {
 }
 
 const BIOME_MUSIC = ['jungle', 'swamp', 'volcano', 'fire'];
+const BIOME_DECALS = ['jungle', 'swamp', 'volcano', 'fire'];
+
+/** Ground shadow per kind: [scale, y offset]. Flyers cast theirs further below. */
+const SHADOWS: Partial<Record<Kind, [number, number]>> = {
+  boulder: [1, 5], rock: [0.6, 3], fern: [0.8, 5], fruit: [0.55, 4], fossil: [0.7, 3],
+  mammal: [0.8, 4], mosquito: [0.3, 12], ptero: [1.8, 22], rival: [1.3, 2],
+};
 
 const CAUSE_NAMES: Record<string, string> = {
   log: 'tree', ptero: 'pterosaur', rival: 'rival dino', meteor: 'THE meteor',
@@ -91,6 +99,10 @@ export class RunScene extends Phaser.Scene {
   private squash = { x: 1, y: 1 }; // jump stretch / landing squash
   private lastSteerDir = 0;
   private lunge = { v: 0 }; // forward snap when eating
+  private decals: Phaser.GameObjects.Image[] = [];
+  private decalTimer = 0;
+  private ambient?: Phaser.GameObjects.Particles.ParticleEmitter;
+  private skyTint?: Phaser.GameObjects.Rectangle;
   private popupObjs: Phaser.GameObjects.GameObject[] = []; // the notification currently on screen
   private fading: Phaser.GameObjects.TileSprite[] = []; // previous biome, still scrolling while it fades
   private player!: Phaser.GameObjects.Sprite;
@@ -156,16 +168,19 @@ export class RunScene extends Phaser.Scene {
     this.squash = { x: 1, y: 1 };
     this.lastSteerDir = 0;
     this.lunge = { v: 0 };
+    this.decals = [];
+    this.decalTimer = 0;
+    this.ambient = undefined;
+    this.skyTint = undefined;
   }
 
   create(): void {
     this.cameras.main.setZoom(2).centerOn(W / 2, H / 2);
 
     this.ground = this.add.tileSprite(0, 0, W, H, BIOMES[0].ground).setOrigin(0);
-    this.walls.push(this.add.tileSprite(0, 0, WALL, H, 'foliage').setOrigin(0).setDepth(5));
-    this.walls.push(
-      this.add.tileSprite(W - WALL, 0, WALL, H, 'foliage').setOrigin(0).setFlipX(true).setDepth(5),
-    );
+    this.walls.push(...this.makeWalls(BIOMES[0]).map((w) => w.setDepth(5)));
+    for (let i = 0; i < 16; i++) this.spawnDecal(Phaser.Math.Between(0, H));
+    this.setAtmosphere(0);
 
     this.shadow = this.add.image(W / 2, PLAYER_Y + 2, 'shadow').setAlpha(0.3).setVisible(false);
     this.player = this.add.sprite(W / 2, PLAYER_Y, this.dino.id).setDepth(3).setVisible(false);
@@ -262,6 +277,18 @@ export class RunScene extends Phaser.Scene {
     this.ground.tilePositionY -= scroll;
     for (const w of [...this.walls, ...this.fading]) if (w.active) w.tilePositionY -= scroll;
     this.distance += scroll / 16;
+    for (const d of [...this.decals]) {
+      d.y += scroll;
+      if (d.y > H + 10) {
+        d.destroy();
+        this.decals.splice(this.decals.indexOf(d), 1);
+      }
+    }
+    this.decalTimer -= worldMs * (charging ? 1.8 : 1);
+    if (this.decalTimer <= 0) {
+      this.spawnDecal(-8);
+      this.decalTimer = Phaser.Math.Between(120, 260) * (START_SPEED / this.speed);
+    }
     this.distText.setText(`${Math.floor(this.distance)}m`);
 
     // steering: quick to accelerate, near-instant stop; big dinos turn slower
@@ -345,6 +372,7 @@ export class RunScene extends Phaser.Scene {
         continue;
       }
       this.move(t, dt, groundSpeed);
+      this.syncShadow(t);
       if ((t.kind === 'boulder' || t.kind === 'rival') && !t.harmless) this.bulldoze(t);
       if (t.timer > 0) {
         t.timer -= worldMs;
@@ -461,6 +489,68 @@ export class RunScene extends Phaser.Scene {
     }
   }
 
+  private syncShadow(t: Thing): void {
+    if (!t.shadowImg) return;
+    const off = SHADOWS[t.kind]?.[1] ?? 3;
+    t.shadowImg.setPosition(t.x, t.y + off * (t.launched ? 2.5 : 1)).setVisible(t.visible);
+  }
+
+  private makeWalls(b: (typeof BIOMES)[number]): Phaser.GameObjects.TileSprite[] {
+    const edge = `edge-${b.wall}`;
+    return [
+      this.add.tileSprite(0, 0, WALL, H, b.wall).setOrigin(0),
+      this.add.tileSprite(W - WALL, 0, WALL, H, b.wall).setOrigin(0).setFlipX(true),
+      // ragged overhang so the playfield doesn't end in a ruler-straight line
+      this.add.tileSprite(WALL, 0, 12, H, edge).setOrigin(0),
+      this.add.tileSprite(W - WALL - 12, 0, 12, H, edge).setOrigin(0).setFlipX(true),
+    ].map((w) => w.setTint(b.wallTint));
+  }
+
+  /** Purely decorative ground clutter; scrolls with the floor, never collides. */
+  private spawnDecal(y: number): void {
+    const d = this.add
+      .image(Phaser.Math.Between(MIN_X - 4, MAX_X + 4), y, `decal-${BIOME_DECALS[this.biome]}`, Phaser.Math.Between(0, 3))
+      .setDepth(0.6)
+      .setFlipX(Math.random() < 0.5);
+    this.decals.push(d);
+  }
+
+  /** Per-biome ambience: fireflies, swamp fog, rising embers, falling ash + a colour wash. */
+  private setAtmosphere(i: number): void {
+    this.ambient?.stop();
+    const old = this.ambient;
+    this.time.delayedCall(5000, () => old?.destroy());
+    const zone = (x: number, y: number, w: number, h: number) =>
+      ({ type: 'random', source: new Phaser.Geom.Rectangle(x, y, w, h), quantity: 1 }) as Phaser.Types.GameObjects.Particles.EmitZoneData;
+    const configs: Phaser.Types.GameObjects.Particles.ParticleEmitterConfig[] = [
+      { // fern jungle: fireflies
+        emitZone: zone(MIN_X, 20, MAX_X - MIN_X, H - 20), speed: { min: 3, max: 12 }, lifespan: 2600,
+        alpha: { start: 0.9, end: 0 }, tint: [0xd8ff80, 0xffe08a], frequency: 220,
+      },
+      { // swamp: low fog
+        emitZone: zone(MIN_X - 20, 0, MAX_X - MIN_X + 40, H), speedX: { min: -10, max: 10 }, speedY: { min: 15, max: 30 },
+        lifespan: 5000, alpha: { start: 0.55, end: 0 }, scale: { min: 1, max: 2.2 }, frequency: 350,
+      },
+      { // volcanic plains: embers drifting up
+        emitZone: zone(MIN_X, H - 30, MAX_X - MIN_X, 30), speedY: { min: -45, max: -15 }, speedX: { min: -12, max: 12 },
+        lifespan: 3200, alpha: { start: 1, end: 0 }, frequency: 110,
+      },
+      { // the sky is on fire: ash falling
+        emitZone: zone(0, -5, W, 5), speedY: { min: 25, max: 55 }, speedX: { min: -20, max: 5 },
+        lifespan: 4000, alpha: { start: 0.8, end: 0.2 }, tint: 0x9a9090, frequency: 45,
+      },
+    ];
+    const tex = ['star', 'fog', 'ember', 'star'][i];
+    this.ambient = this.add.particles(0, 0, tex, configs[i]).setDepth(8);
+
+    const wash: [number, number][] = [[0x000000, 0], [0x1a3a28, 0.14], [0x3a1000, 0.14], [0x6a0a00, 0.2]];
+    const [color, alpha] = wash[i];
+    this.skyTint?.destroy();
+    this.skyTint = this.add.rectangle(0, 0, W, H, color, 1).setOrigin(0).setDepth(8.5).setAlpha(0);
+    this.tweens.add({ targets: this.skyTint, alpha, duration: 1500 });
+    if (i === 3) this.tweens.add({ targets: this.skyTint, alpha: 0.28, duration: 1400, yoyo: true, repeat: -1, delay: 1500 });
+  }
+
   private flee(t: Thing): void {
     t.fleeing = true;
     t.target = undefined;
@@ -484,10 +574,8 @@ export class RunScene extends Phaser.Scene {
     const b = BIOMES[i];
     const ground = this.add.tileSprite(0, 0, W, H, b.ground).setOrigin(0).setAlpha(0).setDepth(0.5);
     ground.tilePositionY = this.ground.tilePositionY;
-    const walls = [
-      this.add.tileSprite(0, 0, WALL, H, b.wall).setOrigin(0),
-      this.add.tileSprite(W - WALL, 0, WALL, H, b.wall).setOrigin(0).setFlipX(true),
-    ].map((w) => w.setTint(b.wallTint).setAlpha(0).setDepth(5.5));
+    const walls = this.makeWalls(b).map((w) => w.setAlpha(0).setDepth(5.5));
+    this.setAtmosphere(i);
     const old = [this.ground, ...this.walls];
     this.fading = old;
     this.tweens.add({
@@ -758,6 +846,8 @@ export class RunScene extends Phaser.Scene {
       onExpire: undefined, onRemove: undefined, target: undefined, fleeing: false,
     });
     t.setDepth(2);
+    const sh = SHADOWS[kind];
+    if (sh) t.shadowImg = this.add.image(t.x, t.y, 'shadow').setAlpha(0.25).setScale(sh[0], sh[0] * 0.8).setDepth(0.85);
     this.things.push(t);
     return t;
   }
@@ -765,6 +855,7 @@ export class RunScene extends Phaser.Scene {
   private remove(t: Thing): void {
     t.onRemove?.();
     t.onRemove = undefined;
+    t.shadowImg?.destroy();
     this.things.splice(this.things.indexOf(t), 1);
     t.destroy();
   }
@@ -851,6 +942,7 @@ export class RunScene extends Phaser.Scene {
   private updateLaunched(t: Thing, dt: number): void {
     t.y += t.extraVy * dt;
     t.x += t.vx * dt;
+    this.syncShadow(t);
     if (t.x < MIN_X || t.x > MAX_X) {
       t.vx *= -1;
       t.x = Phaser.Math.Clamp(t.x, MIN_X, MAX_X);
