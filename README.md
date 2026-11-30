@@ -10,6 +10,8 @@ lands. You will die. Your fossils make the next dino a little less doomed.
 
 **Play:** https://arongida.github.io/dino-jam/
 
+![In-game: an Adult T-Rex entering The Sky Is On Fire, lava pouring from the wall](docs/screenshot.png)
+
 ## Jam themes
 
 | Theme | How it shows up |
