@@ -2,6 +2,8 @@
 
 *A game about the beginning of the end.*
 
+![Extinct-ish teaser: big bang, anime roll call, and a run from the jungle to the sky on fire](docs/teaser.gif)
+
 A top-down dino roguelite made for a Thanksgiving game jam. Hatch, eat, grow, dodge
 everything the Cretaceous throws at you, and get as far as you can before the meteor
 lands. You will die. Your fossils make the next dino a little less doomed.
